@@ -31,7 +31,7 @@ dev = [
 ]
 
 [tool.pytest.ini_options]
-testpaths = ["src/tests"]
+testpaths = ["src/tests", "src/meta_checks/tests"]
 python_files = ["test_*.py"]
 addopts = "-ra"
 markers = [
@@ -51,4 +51,4 @@ python_version = "3.12"
 ignore_missing_imports = true
 check_untyped_defs = true
 files = ["src"]
-exclude = ["^src/tests/"]
+exclude = ["^src/tests/", "^src/meta_checks/tests/"]

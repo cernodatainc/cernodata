@@ -1,5 +1,5 @@
 """
-src/meta_checks/check_function_parameters.py
+src/meta_checks/python/check_function_parameters.py
 
 AST-based code hygiene checker enforcing function parameter layout:
 Either all function parameters are on the same line (under the 120 character limit)

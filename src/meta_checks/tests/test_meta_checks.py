@@ -1,5 +1,5 @@
 """
-src/tests/test_meta_checks.py
+src/meta_checks/tests/test_meta_checks.py
 
 Unit tests for repository meta-checks:
 - File length scanning, longest file surfacing, and threshold enforcement (> 500 lines).
@@ -297,7 +297,9 @@ class TestMetaChecks(unittest.TestCase):
     # =========================================================================
 
     def test_repository_meta_checks(self) -> None:
-        repo_root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        repo_root = os.path.dirname(
+            os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        )
         results = run_meta_checks(
             target_dir=repo_root,
             max_lines=DEFAULT_MAX_LINES,
@@ -335,7 +337,7 @@ class TestMetaChecks(unittest.TestCase):
             verify_planner_silo,
         )
 
-        repo_root = Path(__file__).resolve().parents[2]
+        repo_root = Path(__file__).resolve().parents[3]
         graph = build_dependency_graph(repo_root)
         self.assertIn("src.pipeline.planner", graph)
 
@@ -349,7 +351,7 @@ class TestMetaChecks(unittest.TestCase):
     def test_check_ast_flags_silent_exception_swallowing(self) -> None:
         """Verifies AST checker flags 'except Exception: pass' as silent exception swallowing."""
         from pathlib import Path
-        from src.meta_checks.check_ast import inspect_file
+        from src.meta_checks.python.check_ast import inspect_file
 
         bad_py = self._create_file(
             "bad_except.py",
@@ -369,7 +371,7 @@ class TestMetaChecks(unittest.TestCase):
     def test_check_ast_flags_broad_handler_without_logging(self) -> None:
         """Broad handlers must log or re-raise; narrow pass-only handlers are flagged too."""
         from pathlib import Path
-        from src.meta_checks.check_ast import inspect_file
+        from src.meta_checks.python.check_ast import inspect_file
 
         silent_return = self._create_file(
             "silent_return.py",
@@ -402,7 +404,7 @@ class TestMetaChecks(unittest.TestCase):
     def test_check_ast_flags_print_calls(self) -> None:
         """print() is flagged unless the line carries an allow-print marker."""
         from pathlib import Path
-        from src.meta_checks.check_ast import inspect_prints
+        from src.meta_checks.python.check_ast import inspect_prints
 
         bad = self._create_file("bad_print.py", "print('hello')\n")
         self.assertEqual(len(inspect_prints(Path(bad))), 1)
@@ -413,4 +415,3 @@ class TestMetaChecks(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-

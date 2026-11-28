@@ -1,5 +1,5 @@
 """
-src/meta_checks/visualize_dependencies.py
+src/meta_checks/python/visualize_dependencies.py
 
 Graphviz DOT dependency visualizer and architectural silo invariant validator.
 Extracts AST-level internal dependencies across the codebase, verifies that
@@ -167,7 +167,7 @@ def main() -> int:
     parser.add_argument("--check-silos", action="store_true", help="Exit with non-zero if silo invariants are violated")
     args = parser.parse_args()
 
-    repo_root = Path(args.repo_root).resolve() if args.repo_root else Path(__file__).resolve().parents[2]
+    repo_root = Path(args.repo_root).resolve() if args.repo_root else Path(__file__).resolve().parents[3]
     graph = build_dependency_graph(repo_root)
     violations = verify_planner_silo(graph)
     dot_content = generate_dot_graph(graph)

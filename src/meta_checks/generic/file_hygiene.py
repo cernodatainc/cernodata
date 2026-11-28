@@ -1,5 +1,5 @@
 """
-src/meta_checks/file_hygiene.py
+src/meta_checks/generic/file_hygiene.py
 
 Repository file-hygiene and meta-quality enforcement checks.
 Surfaces the longest source files and flags anything exceeding 500 lines.
@@ -427,7 +427,9 @@ def run_meta_checks(
     include_event_handlers: bool = False,
 ) -> Dict[str, Any]:
     """Executes all meta quality checks against target directory."""
-    base_dir = target_dir or os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    base_dir = target_dir or os.path.dirname(
+        os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    )
     mutes = muted_cases if muted_cases is not None else DEFAULT_MUTED_CASES
     longest_files, length_viols = check_file_lengths(base_dir, max_lines, muted_cases=mutes)
     inline_viols = check_inline_css_and_js(base_dir, muted_cases=mutes, include_event_handlers=include_event_handlers)
