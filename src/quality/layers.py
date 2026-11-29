@@ -68,29 +68,72 @@ LAYER_METADATA: Dict[str, Dict[str, Any]] = {
     VerificationLayer.SYMBOLS.value: {
         "level": 1,
         "name": "Symbols & Character Integrity",
+        "short_name": "Symbols",
         "description": "OCR noise, character corruption, punctuation soup, and alphanumeric density.",
+        "rerun_on_dom_edit": True,
+        "dom_edit_triggers": ["text_edit", "node_add", "node_delete", "node_split", "merge"],
     },
     VerificationLayer.DIACRITICS.value: {
         "level": 2,
         "name": "Language & Diacritic Accuracy",
+        "short_name": "Diacritics",
         "description": "Language-specific diacritic anomalies, foreign diacritic conflicts, and OCR substitution.",
+        "rerun_on_dom_edit": True,
+        "dom_edit_triggers": ["text_edit", "node_add", "node_delete", "node_split", "merge"],
     },
     VerificationLayer.STRUCTURE.value: {
         "level": 3,
         "name": "Structural & Semantic Hierarchy",
+        "short_name": "Structure",
         "description": "Heading hierarchy, orphan headings, empty structural containers, and ordering invariants.",
+        "rerun_on_dom_edit": True,
+        "dom_edit_triggers": ["type_change", "reorder", "text_edit", "node_add", "node_delete", "merge"],
     },
     VerificationLayer.TABLES.value: {
         "level": 4,
         "name": "Table Grid & Cell Alignment",
+        "short_name": "Tables",
         "description": "Table grid consistency, row-column alignment, and tabular cell boundaries.",
+        "rerun_on_dom_edit": True,
+        "dom_edit_triggers": ["table_edit", "type_change", "node_delete"],
     },
     VerificationLayer.GEOMETRY.value: {
         "level": 5,
         "name": "Spatial Geometry & Decollision",
+        "short_name": "Geometry",
         "description": "Bounding box validity, coordinate inversion, zero-area nodes, and spatial overlaps.",
+        "rerun_on_dom_edit": True,
+        "dom_edit_triggers": ["bbox_edit", "decollide", "node_add", "node_delete", "merge"],
     },
 }
+
+
+def get_layers_for_dom_edits(
+    edit_kinds: Optional[Sequence[str]],
+    active_layers: Optional[Sequence[str]] = None,
+) -> List[str]:
+    """Returns active verification layers relevant to the specified DOM edit kinds."""
+    active = normalize_layers(active_layers)
+    if not edit_kinds:
+        return [
+            lyr
+            for lyr in active
+            if bool(LAYER_METADATA.get(lyr, {}).get("rerun_on_dom_edit", True))
+        ]
+    normalized_edits = {str(kind).strip().lower() for kind in edit_kinds if str(kind).strip()}
+    if not normalized_edits:
+        return [
+            lyr
+            for lyr in active
+            if bool(LAYER_METADATA.get(lyr, {}).get("rerun_on_dom_edit", True))
+        ]
+    affected: List[str] = []
+    for lyr in active:
+        meta = LAYER_METADATA.get(lyr, {})
+        triggers = {str(t).strip().lower() for t in meta.get("dom_edit_triggers", [])}
+        if triggers & normalized_edits:
+            affected.append(lyr)
+    return affected
 
 
 def normalize_layer_name(name: str) -> Optional[str]:
