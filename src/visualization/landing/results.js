@@ -15,7 +15,12 @@ async function refreshResultsData() {
         const data = await resp.json();
         renderResultsTable(data);
         renderDownstreamRecommendationAndConnectorCard(data);
-        renderOutputTestSuiteResultsCard(data);
+        if (data && (data.dom || data.decision)) {
+            runOutputTestSuiteCheck(true);
+        } else {
+            const box = document.getElementById('testSuiteResults');
+            if (box) box.innerHTML = '';
+        }
     } catch (e) {
         console.log('[INFO] Failed to fetch results:', e);
     }
@@ -164,7 +169,11 @@ async function runOutputTestSuiteCheck(onlyIfDefined) {
     const payload = readOutputTestSuiteForm();
     const isEmpty = !payload.template && !payload.required_headers.length
         && !payload.min_table_columns && !payload.questions.length;
-    if (isEmpty && onlyIfDefined) return;
+    if (isEmpty && onlyIfDefined) {
+        const box = document.getElementById('testSuiteResults');
+        if (box) box.innerHTML = '';
+        return;
+    }
     try {
         const resp = await fetch('/api/test_suite_check', {
             method: 'POST',
