@@ -6,13 +6,15 @@ Pipeline execution and rerun API route handlers for cernodata HTTP server.
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 
 from src.dom import DocumentDOM
 from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 from src.pipeline.planner.models import DocumentPlan, PlannerCriteria
 from src.pipeline.server.routes.base import BaseApiRoutesMixin, logger
+from src.quality.layers import normalize_layers
 
 if TYPE_CHECKING:
     from src.pipeline.execution_models import PipelineExecutionResult
@@ -43,8 +45,9 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         preset: str,
         language: str,
         target_threshold: Optional[float] = None,
+        verification_layers: Optional[Sequence[str]] = None,
     ) -> bool:
-        """Checks session preset cache and sends a 200 JSON response if a cached result meets threshold."""
+        """Checks session preset cache and sends a 200 JSON response if a cached result meets threshold and layers."""
         cached = self.session.get_cached_preset_result(pdf_path, preset, language)
         if cached is None:
             return False
@@ -59,6 +62,20 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 target_threshold,
             )
             return False
+        if verification_layers is not None:
+            req_norm = set(normalize_layers(verification_layers))
+            cached_plan = cached.get("plan") or {}
+            raw_cached_layers = next(
+                (v for v in (dec.get("selected_layers"), cached_plan.get("verification_layers")) if v is not None),
+                None,
+            )
+            if raw_cached_layers is None or req_norm != set(normalize_layers(raw_cached_layers)):
+                logger.info(
+                    "Cached result for preset '%s' layers do not match requested %s; continuing.",
+                    preset,
+                    sorted(req_norm),
+                )
+                return False
         logger.info("Reusing existing result for preset '%s' (PDF: %s, Lang: %s)", preset, pdf_path, language)
         self.session.update_result_state(cached, pdf_path=pdf_path, language=language)
         raw_status = dec.get("status")
@@ -103,9 +120,12 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         score = float(raw_score) if raw_score is not None else 0.0
         raw_status = dec.get("status")
         status = str(raw_status) if raw_status is not None else "UNKNOWN"
-        viols_count = len(res.get("violations", []))
+        viols_list = res.get("violations", [])
+        viols_count = len(viols_list)
+        per_page_viols = dict(Counter(str(v.get("global_page_index", 1)) for v in viols_list if isinstance(v, dict)))
         t_end = datetime.now().strftime("%H:%M:%S")
         out_dir = session.output_dir or "output"
+        raw_thresh = dec.get("target_confidence_threshold")
 
         record_run_mapping(
             document_path=pdf_path,
@@ -117,8 +137,13 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             violations_count=viols_count,
             total_pages=res.get("dom", {}).get("total_pages", 1) or 1,
             per_page_confidence=dec.get("per_page_confidence", {}),
+            per_page_violations=per_page_viols,
             timestamp=t_end,
             repo_root=session.repo_root,
+            selected_layers=dec.get("selected_layers"),
+            layer_scores=dec.get("layer_scores"),
+            language=dec.get("language") or language,
+            target_threshold=float(raw_thresh) if raw_thresh is not None else None,
         )
         session.set_completed(
             status=status,
@@ -223,7 +248,10 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             elif primary_override:
                 override_order = [str(primary_override)]
 
-            raw_verif_layers = plan_config.get("verification_layers") or payload.get("verification_layers")
+            raw_verif_layers = next(
+                (v for v in (plan_config.get("verification_layers"), payload.get("verification_layers")) if v is not None),
+                None,
+            )
             resolved_verif_layers = (
                 [str(x) for x in raw_verif_layers] if isinstance(raw_verif_layers, (list, tuple)) else None
             )
@@ -265,8 +293,24 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             self.send_bad_request("Missing 'preset' in request payload and no active execution plan is configured.")
             return
 
+        direct_verif_layers = payload.get("verification_layers")
+        resolved_run_layers = (
+            [str(x) for x in direct_verif_layers]
+            if isinstance(direct_verif_layers, (list, tuple))
+            else None
+        )
+        effective_layers = (
+            plan_obj.verification_layers
+            if (plan_obj is not None and resolved_run_layers is None)
+            else resolved_run_layers
+        )
+
         if not force and self._try_serve_cached_preset(
-            pdf_path, preset, language, target_threshold=threshold
+            pdf_path,
+            preset,
+            language,
+            target_threshold=threshold,
+            verification_layers=effective_layers,
         ):
             return
 
@@ -278,12 +322,6 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
 
         session = self.session
         on_progress = session.make_progress_callback()
-        direct_verif_layers = payload.get("verification_layers")
-        resolved_run_layers = (
-            [str(x) for x in direct_verif_layers]
-            if isinstance(direct_verif_layers, (list, tuple))
-            else None
-        )
 
         def _lookup_cached_dom(target_preset: str) -> Optional[DocumentDOM]:
             cached = session.get_cached_preset_result(pdf_path, target_preset, language)
@@ -344,8 +382,12 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             return
         pdf_path, language = self._extract_document_and_language(payload)
         force = bool(payload.get("force", payload.get("force_rerun", False)))
+        raw_layers = payload.get("verification_layers")
+        rerun_layers = [str(x) for x in raw_layers] if isinstance(raw_layers, (list, tuple)) else None
 
-        if not force and self._try_serve_cached_preset(pdf_path, preset, language):
+        if not force and self._try_serve_cached_preset(
+            pdf_path, preset, language, verification_layers=rerun_layers
+        ):
             return
 
         logger.info("Triggering live pipeline rerun for preset: '%s' (PDF: %s, Lang: %s)", preset, pdf_path, language)
@@ -367,6 +409,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 align_skew=True,
                 visualize=True,
                 output_dir=RUN_OUTPUT_DIR,
+                verification_layers=rerun_layers,
                 progress_callback=on_progress,
             )
             return self._finalize_pipeline_run(res, pdf_path, language, preset, "Rerun")

@@ -8,12 +8,17 @@ from __future__ import annotations
 
 import json
 import os
-from typing import Any, Dict, Optional
+from collections import Counter
+from datetime import datetime
+from typing import Any, Dict, List, Optional, Sequence
 
+from src.dom import DocumentDOM
 from src.pipeline.server.http_utils import parse_run_dir_and_step
 from src.pipeline.server.router import api_router
 from src.pipeline.server.routes.base import BaseApiRoutesMixin, logger
-from src.utils import mkdirs, save_json
+from src.quality.layers import get_layers_for_dom_edits
+from src.quality.materialization import MaterializedVerificationResult
+from src.utils import mkdirs, safe_load_json_dict, save_json
 
 
 class PersistenceRoutesMixin(BaseApiRoutesMixin):
@@ -33,6 +38,123 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
         _ = output_dir
         return None
 
+    def _resolve_target_run_dir(self, raw_dir: Any) -> tuple[str, str]:
+        """Resolves a raw output_dir into (normalized_rel_dir, full_filesystem_dir)."""
+        norm_rel, _ = parse_run_dir_and_step(raw_dir or self.session.output_dir or "output")
+        repo_root = getattr(self.session, "repo_root", None)
+        if os.path.isabs(norm_rel) or not repo_root:
+            return norm_rel, norm_rel
+        return norm_rel, os.path.join(repo_root, norm_rel)
+
+    def _sync_session_and_mappings_after_reverify(
+        self,
+        norm_rel: str,
+        full_dir: str,
+        result: MaterializedVerificationResult,
+        run_id_override: Optional[str] = None,
+        dom_dict: Optional[Dict[str, Any]] = None,
+    ) -> Dict[str, Any]:
+        """Synchronizes session state, caches, and persistent run mappings after re-verification."""
+        from src.pipeline.server.run_mappings import record_run_mapping
+
+        updated_decision = safe_load_json_dict(os.path.join(full_dir, "decision_tree.json"))
+        plan_dict = safe_load_json_dict(os.path.join(full_dir, "plan.json"))
+
+        doc_path = (
+            str(plan_dict.get("document_path") or "")
+            or result.source_filename
+            or self.session.pdf_path
+            or ""
+        )
+        self.session.viewer_data = None
+        if doc_path:
+            self.session._preset_cache.invalidate_document(doc_path)
+
+        sess_out = (self.session.output_dir or "").replace("\\", "/")
+        if self.session.current_result and (not sess_out or sess_out == norm_rel or norm_rel == full_dir):
+            self.session.current_result["violations"] = result.violations
+            if dom_dict is not None:
+                self.session.current_result["dom"] = dom_dict
+            existing_dec = self.session.current_result.get("decision")
+            if isinstance(existing_dec, dict):
+                existing_dec.update(updated_decision)
+            else:
+                self.session.current_result["decision"] = dict(updated_decision)
+            if isinstance(updated_decision.get("attempts"), list):
+                self.session.preset_attempts = list(updated_decision["attempts"])
+
+        per_page_viols = dict(Counter(str(v.get("global_page_index", 1)) for v in result.violations))
+        raw_dom = safe_load_json_dict(os.path.join(full_dir, "document_dom.json"))
+        total_pages = int(raw_dom.get("total_pages", 1) or 1)
+        chosen_preset = str(
+            updated_decision.get("chosen_preset")
+            or plan_dict.get("primary_preset")
+            or "docling_fast"
+        )
+        if doc_path:
+            record_run_mapping(
+                document_path=doc_path,
+                run_id=str(run_id_override or norm_rel),
+                output_dir=norm_rel,
+                preset=chosen_preset,
+                status=result.status,
+                confidence=result.overall_confidence,
+                violations_count=result.total_violations,
+                total_pages=total_pages,
+                per_page_confidence={str(k): v for k, v in result.per_page_confidence.items()},
+                per_page_violations=per_page_viols,
+                timestamp=datetime.now().strftime("%H:%M:%S"),
+                repo_root=self.session.repo_root,
+                selected_layers=result.selected_layers,
+                layer_scores=result.layer_scores,
+                language=str(updated_decision.get("language") or result.metadata.get("language") or "en"),
+                target_threshold=result.target_threshold,
+            )
+
+        return updated_decision
+
+    def _run_reverify_for_payload(
+        self,
+        payload: Dict[str, Any],
+        norm_rel: str,
+        target_dir: str,
+        dom_data: Any = None,
+        run_id_override: Optional[str] = None,
+    ) -> tuple[MaterializedVerificationResult, Dict[str, Any], List[str]]:
+        """Parses reverify parameters from payload, executes orchestrator.reverify, and syncs state."""
+        from src.pipeline.orchestrator import PipelineOrchestrator
+
+        raw_layers = payload.get("verification_layers")
+        selected_layers: Optional[Sequence[str]] = (
+            [str(x) for x in raw_layers] if isinstance(raw_layers, (list, tuple)) else None
+        )
+        raw_thresh = payload.get("target_threshold")
+        try:
+            target_thresh: Optional[float] = float(raw_thresh) if raw_thresh is not None else None
+        except (ValueError, TypeError):
+            target_thresh = None
+        raw_edits = payload.get("edit_kinds")
+        edit_kinds: Optional[List[str]] = (
+            [str(x) for x in raw_edits] if isinstance(raw_edits, (list, tuple)) else None
+        )
+        dom_obj = DocumentDOM.from_dict(dom_data) if isinstance(dom_data, dict) else None
+        verif_res = PipelineOrchestrator().reverify(
+            output_dir=target_dir,
+            selected_layers=selected_layers,
+            language=payload.get("language"),
+            target_threshold=target_thresh,
+            dom=dom_obj,
+        )
+        updated_decision = self._sync_session_and_mappings_after_reverify(
+            norm_rel=norm_rel,
+            full_dir=target_dir,
+            result=verif_res,
+            run_id_override=run_id_override,
+            dom_dict=dom_obj.to_dict() if dom_obj is not None else None,
+        )
+        affected_layers = get_layers_for_dom_edits(edit_kinds, verif_res.selected_layers)
+        return verif_res, updated_decision, affected_layers
+
     def _handle_post_save_dom(self, payload: Dict[str, Any]) -> None:
         """
         Persists updated DocumentDOM JSON to output directory.
@@ -41,7 +163,8 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
             payload: Dictionary containing dom structure and target output_dir.
         """
         dom_data = payload.get("dom")
-        output_dir, _ = parse_run_dir_and_step(payload.get("output_dir", "output"))
+        norm_rel, full_dir = self._resolve_target_run_dir(payload.get("output_dir", "output"))
+        output_dir = full_dir if bool(payload.get("reverify", False)) else norm_rel
 
         if not dom_data:
             self.send_bad_request("Missing dom payload")
@@ -93,7 +216,7 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
         # Update interactive_viewer.html on disk if it exists in the output directory
         html_candidates = [os.path.join(output_dir, "interactive_viewer.html")]
         if hasattr(self.session, "repo_root") and self.session.repo_root:
-            html_candidates.append(os.path.join(self.session.repo_root, output_dir, "interactive_viewer.html"))
+            html_candidates.append(os.path.join(self.session.repo_root, norm_rel, "interactive_viewer.html"))
         for h_path in html_candidates:
             if os.path.exists(h_path):
                 try:
@@ -113,9 +236,24 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
                 except Exception as exc:
                     logger.warning("Could not update interactive_viewer.html at %s: %s", h_path, exc)
 
+        response_payload: Dict[str, Any] = {"path": dom_file}
+        if bool(payload.get("reverify", False)):
+            verif_res, updated_decision, affected_layers = self._run_reverify_for_payload(
+                payload=payload,
+                norm_rel=norm_rel,
+                target_dir=output_dir,
+                dom_data=dom_data,
+            )
+            response_payload.update({
+                "decision": updated_decision,
+                "violations": verif_res.violations,
+                "verification_result": verif_res.to_dict(),
+                "affected_layers": affected_layers,
+            })
+
         nodes_len = len(dom_data.get("nodes", [])) if isinstance(dom_data, dict) else 0
         logger.info("Saved updated DocumentDOM to '%s' (%d nodes).", dom_file, nodes_len)
-        self.send_ok({"path": dom_file})
+        self.send_ok(response_payload)
 
     @api_router.post("/api/verify_layers", "/api/reverify", "/api/verify")
     def _handle_post_verify_layers(self, payload: Dict[str, Any]) -> None:
@@ -126,38 +264,23 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
         Args:
             payload: Dictionary containing output_dir, verification_layers, language, and target_threshold.
         """
-        raw_out = payload.get("output_dir")
-        target_dir, _ = parse_run_dir_and_step(raw_out or self.session.output_dir or "output")
-        raw_layers = payload.get("verification_layers")
-        selected_layers = [str(x) for x in raw_layers] if isinstance(raw_layers, (list, tuple)) else None
-        language = payload.get("language") or self.session.language or "en"
+        norm_rel, full_dir = self._resolve_target_run_dir(payload.get("output_dir"))
         try:
-            target_threshold = float(payload.get("target_threshold", 0.82))
-        except (ValueError, TypeError):
-            target_threshold = 0.82
-
-        from src.pipeline.orchestrator import PipelineOrchestrator
-        try:
-            orchestrator = PipelineOrchestrator()
-            result = orchestrator.reverify(
-                output_dir=target_dir,
-                selected_layers=selected_layers,
-                language=language,
-                target_threshold=target_threshold,
+            result, updated_decision, affected_layers = self._run_reverify_for_payload(
+                payload=payload,
+                norm_rel=norm_rel,
+                target_dir=full_dir,
+                dom_data=payload.get("dom"),
+                run_id_override=str(payload.get("run_id")) if payload.get("run_id") else None,
             )
-            self.session.viewer_data = None
-            if self.session.current_result:
-                self.session.current_result["violations"] = result.violations
-                if "decision" in self.session.current_result:
-                    dec = self.session.current_result["decision"]
-                    dec["overall_confidence"] = result.overall_confidence
-                    dec["per_page_confidence"] = result.per_page_confidence
-                    dec["selected_layers"] = result.selected_layers
-                    dec["layer_scores"] = result.layer_scores
-                    dec["status"] = result.status
-
-            self.send_ok({"result": result.to_dict()})
+            self.send_ok({
+                "result": result.to_dict(),
+                "decision": updated_decision,
+                "violations": result.violations,
+                "affected_layers": affected_layers,
+                "file_run_mappings": self.session.get_file_run_mappings(),
+            })
         except Exception as e:
-            logger.exception("Layer re-verification failed for '%s'", target_dir)
+            logger.exception("Layer re-verification failed for '%s'", full_dir)
             self.send_server_error(str(e))
 
