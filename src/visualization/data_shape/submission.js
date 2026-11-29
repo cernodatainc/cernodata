@@ -43,6 +43,10 @@ async function submitPlan() {
         effectiveOrder = [overridePrimary, ...suggestedOrder.filter(p => p !== overridePrimary)];
     }
 
+    const selectedLayers = (typeof getSelectedVerificationLayers === "function")
+        ? getSelectedVerificationLayers()
+        : null;
+
     const payload = {
         document_path: docPath,
         taxonomy: selectedTaxonomy,
@@ -52,7 +56,8 @@ async function submitPlan() {
         target_threshold: threshold,
         override_primary: overridePrimary,
         override_order: effectiveOrder,
-        scores: currentScores
+        scores: currentScores,
+        verification_layers: selectedLayers
     };
 
     const submitBtn = document.getElementById("submitBtn");
@@ -87,8 +92,13 @@ async function submitPlan() {
                 ? Number(existingRun.overall_confidence)
                 : 1.0;
             const meetsThreshold = !existingRun || Number.isNaN(threshold) || existingConf >= threshold;
+            const layersMatch = !existingRun || !selectedLayers || (
+                typeof areVerificationLayersEqual === "function"
+                    ? areVerificationLayersEqual(existingRun.selected_layers, selectedLayers)
+                    : true
+            );
 
-            if (!forceRerun && existingRun && meetsThreshold) {
+            if (!forceRerun && existingRun && meetsThreshold && layersMatch) {
                 const confStr = existingRun.overall_confidence !== undefined ? Number(existingRun.overall_confidence).toFixed(4) : "1.0000";
                 showBanner(`[INFO] Run already completed for '${targetDocName}' with preset '${chosenPreset}' (Confidence: ${confStr}). Reusing existing result without rerun.`, "success");
                 resetSubmitPlanButton();

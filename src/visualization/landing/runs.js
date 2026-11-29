@@ -190,6 +190,12 @@ async function choosePreviousRun(outputDir, targetPage = 1, shouldReloadViewer =
                 renderOptionGrid('securityGrid', SECURITY_OPTIONS, selectedSecurity, val => selectedSecurity = val);
             }
         }
+        const loadedLayers = Array.isArray(decision.selected_layers)
+            ? decision.selected_layers
+            : (plan && Array.isArray(plan.verification_layers) ? plan.verification_layers : null);
+        if (loadedLayers && typeof setSelectedVerificationLayers === 'function') {
+            setSelectedVerificationLayers(loadedLayers);
+        }
         const activePreset = decision.chosen_preset || (plan && plan.primary_preset) || null;
         if (typeof overridePrimary !== 'undefined') {
             overridePrimary = activePreset || null;

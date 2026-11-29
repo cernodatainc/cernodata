@@ -32,6 +32,9 @@ window.addEventListener("DOMContentLoaded", async () => {
             if (Array.isArray(cfg.custom_presets) && typeof hydrateCustomPresetUi === "function") {
                 hydrateCustomPresetUi(cfg.custom_presets, cfg.preset_weights || null);
             }
+            if (typeof hydrateVerificationLayersConfig === "function") {
+                hydrateVerificationLayersConfig(cfg);
+            }
         }
     } catch (e) {
         // Standalone offline fallback
@@ -66,6 +69,9 @@ window.addEventListener("DOMContentLoaded", async () => {
     renderOptionGrid("taxonomyGrid", TAXONOMY_OPTIONS, selectedTaxonomy, val => selectedTaxonomy = val);
     renderOptionGrid("targetGrid", TARGET_OPTIONS, selectedTarget, val => selectedTarget = val);
     renderOptionGrid("securityGrid", SECURITY_OPTIONS, selectedSecurity, val => selectedSecurity = val);
+    if (typeof renderVerificationTestsGrid === "function") {
+        renderVerificationTestsGrid();
+    }
 
     recalculate();
 });

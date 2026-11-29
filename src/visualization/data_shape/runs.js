@@ -106,6 +106,12 @@ async function loadSelectedPreviousRunIntoWizard() {
             selectedSecurity = plan.security;
             renderOptionGrid("securityGrid", SECURITY_OPTIONS, selectedSecurity, val => selectedSecurity = val);
         }
+        const loadedLayers = Array.isArray(decision.selected_layers)
+            ? decision.selected_layers
+            : (Array.isArray(plan.verification_layers) ? plan.verification_layers : null);
+        if (loadedLayers && typeof setSelectedVerificationLayers === "function") {
+            setSelectedVerificationLayers(loadedLayers);
+        }
         if (decision.chosen_preset) {
             const overrideSel = document.getElementById("overrideSelect");
             if (overrideSel) overrideSel.value = decision.chosen_preset;

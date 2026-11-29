@@ -25,6 +25,7 @@ async function triggerRunPipeline(withPlan = false) {
     const alignSkew = document.getElementById('inpAlignSkew').checked;
     const visualize = document.getElementById('inpVisualize').checked;
     const forceRerun = document.getElementById('inpForceRerun') ? document.getElementById('inpForceRerun').checked : false;
+    const selectedLayers = (typeof getSelectedVerificationLayers === 'function') ? getSelectedVerificationLayers() : null;
 
     if (!pdfPath) {
         alert("Please provide an input document path.");
@@ -45,7 +46,8 @@ async function triggerRunPipeline(withPlan = false) {
                 ? Number(existingRun.overall_confidence)
                 : 1.0;
             const meetsThreshold = Number.isNaN(threshold) || existingConf >= threshold;
-            if (meetsThreshold) {
+            const layersMatch = !selectedLayers || (typeof areVerificationLayersEqual === 'function' ? areVerificationLayersEqual(existingRun.selected_layers, selectedLayers) : true);
+            if (meetsThreshold && layersMatch) {
                 const conf = existingRun.overall_confidence !== undefined ? Number(existingRun.overall_confidence).toFixed(4) : "1.0000";
                 appendLog(`[INFO] Found previous run for '${targetDocName}' with preset '${preset}' in '${existingRun.dir_path}' (Confidence: ${conf}). Loading existing result without rerun.`);
                 await choosePreviousRun(existingRun.dir_path);
@@ -74,7 +76,8 @@ async function triggerRunPipeline(withPlan = false) {
         align_skew: alignSkew,
         visualize: visualize,
         with_plan: withPlan,
-        force_rerun: forceRerun
+        force_rerun: forceRerun,
+        verification_layers: selectedLayers
     };
 
     if (withPlan) {
@@ -99,7 +102,8 @@ async function triggerRunPipeline(withPlan = false) {
             override_primary: (typeof overridePrimary !== 'undefined') ? overridePrimary : null,
             override_order: effectiveOrder.length > 0 ? effectiveOrder : null,
             primary_preset: primBadge ? primBadge.textContent.trim() : preset,
-            fallback_preset: fbBadge ? fbBadge.textContent.trim() : null
+            fallback_preset: fbBadge ? fbBadge.textContent.trim() : null,
+            verification_layers: selectedLayers
         };
     }
 
@@ -413,11 +417,12 @@ async function triggerRerunWithPreset(presetName) {
     }
     startProgressPolling();
 
+    const rerunLayers = (typeof getSelectedVerificationLayers === 'function') ? getSelectedVerificationLayers() : null;
     try {
         const resp = await fetch('/api/rerun', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ preset: presetName, pdf_path: pdfPath, language: language })
+            body: JSON.stringify({ preset: presetName, pdf_path: pdfPath, language: language, verification_layers: rerunLayers })
         });
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
@@ -457,11 +462,12 @@ async function triggerForceRerunPreset(presetName, docName = null) {
     }
     startProgressPolling();
 
+    const forceLayers = (typeof getSelectedVerificationLayers === 'function') ? getSelectedVerificationLayers() : null;
     try {
         const resp = await fetch('/api/rerun', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ preset: presetName, pdf_path: pdfPath, language: language, force: true, force_rerun: true })
+            body: JSON.stringify({ preset: presetName, pdf_path: pdfPath, language: language, force: true, force_rerun: true, verification_layers: forceLayers })
         });
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));

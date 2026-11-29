@@ -30,6 +30,7 @@ LANDING_MODULE_ORDER: List[str] = [
 DATA_SHAPE_MODULE_ORDER: List[str] = [
     "constants.js",
     "scoring.js",
+    "verification_tests.js",
     "ui.js",
     "runs.js",
     "submission.js",

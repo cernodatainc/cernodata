@@ -161,6 +161,28 @@
                     <!-- Populated by JS -->
                 </div>
             </div>
+
+            <!-- 5. Evaluation Tests -->
+            <div class="form-section">
+                <div class="section-header">
+                    <div class="section-num">5</div>
+                    <div class="section-title">Evaluation tests</div>
+                    <div class="help-btn" tabindex="0" title="Choose quality tests executed on parsing output (editable later in Run Explorer)">
+                        <span class="help-icon">?</span>
+                    </div>
+                </div>
+                <div class="verification-tests-toolbar">
+                    <span class="verification-tests-hint">Select which checks score this run (editable later in Run Explorer)</span>
+                    <div class="verification-tests-presets">
+                        <button type="button" class="test-preset-btn" onclick="applyVerificationLayerPreset('all')">All</button>
+                        <button type="button" class="test-preset-btn" onclick="applyVerificationLayerPreset('text')">Text only</button>
+                        <button type="button" class="test-preset-btn" onclick="applyVerificationLayerPreset('layout')">Layout &amp; tables</button>
+                    </div>
+                </div>
+                <div class="verification-tests-grid" id="verificationTestsGrid">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
         </div>
 
         <!-- Sidebar / Ranking Preview -->
@@ -187,6 +209,8 @@
                         Add / Connect Custom OCR Preset
                     </button>
                 </div>
+
+                <div class="plan-tests-summary" id="planTestsSummary"></div>
 
                 <button class="submit-btn" id="submitBtn" onclick="submitPlan()"
                     data-submit-endpoint="/api/submit_plan">
