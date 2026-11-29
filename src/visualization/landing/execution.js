@@ -293,8 +293,14 @@ async function onPipelineCompleted(result) {
 
     appendLog(`[COMPLETE] ${summaryStr}`);
 
+    if (window.runResultsCache) {
+        if (typeof activeRunOutputDir !== 'undefined') delete window.runResultsCache[activeRunOutputDir];
+        delete window.runResultsCache.output;
+    }
+    if (typeof activeRunOutputDir !== 'undefined') activeRunOutputDir = 'output';
+
     if (typeof refreshResultsData === 'function') refreshResultsData();
-    if (typeof reloadViewerIframe === 'function') reloadViewerIframe();
+    if (typeof reloadViewerIframe === 'function') reloadViewerIframe(1, 'output');
     if (typeof loadPreviousRunsList === 'function') loadPreviousRunsList();
     if (typeof loadFileRunMappings === 'function') {
         await loadFileRunMappings();

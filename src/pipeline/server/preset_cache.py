@@ -12,9 +12,31 @@ import os
 import threading
 from typing import Any, Dict, List, Optional
 
+from src.parsers.pdf_utils import get_pdf_page_count
 from src.pipeline.server.artifacts import load_run_artifacts
+from src.utils import resolve_pdf_path
 
 logger = logging.getLogger("cernodata.server.preset_cache")
+
+
+def is_cached_dom_valid_for_pdf(raw_dom: Any, pdf_path: str) -> bool:
+    """Returns True when raw_dom has a valid positive page count matching the source PDF."""
+    raw_pages = raw_dom.get("total_pages") if isinstance(raw_dom, dict) else getattr(raw_dom, "total_pages", None)
+    if raw_pages is None:
+        return False
+    try:
+        total_pages = int(raw_pages)
+    except (TypeError, ValueError):
+        return False
+    if total_pages < 1:
+        return False
+    if pdf_path:
+        resolved = resolve_pdf_path(pdf_path)
+        if os.path.isfile(resolved):
+            actual_pages = get_pdf_page_count(resolved)
+            if actual_pages is not None and actual_pages >= 1 and total_pages != actual_pages:
+                return False
+    return True
 
 
 class PresetCache:
@@ -162,7 +184,7 @@ class PresetCache:
                 if dir_path:
                     full_dir = dir_path if os.path.isabs(dir_path) else os.path.join(repo_root, dir_path)
                     artifacts = load_run_artifacts(full_dir)
-                    if artifacts.dom and artifacts.decision:
+                    if artifacts.dom and artifacts.decision and is_cached_dom_valid_for_pdf(artifacts.dom, pdf_path):
                         res: Dict[str, Any] = {
                             "dom": artifacts.dom,
                             "decision": artifacts.decision,

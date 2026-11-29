@@ -221,9 +221,14 @@ class ViewerHydrationMixin:
             total_pages = self._validate_total_pages(dom_dict, "in execution result")
 
             target_output_dir = self.output_dir or "output"
+            target_full_dir = (
+                target_output_dir
+                if os.path.isabs(target_output_dir)
+                else os.path.join(self.repo_root, target_output_dir)
+            )
             page_images, page_dimensions = load_or_render_page_images(
                 pdf_path=resolved_path,
-                target_dir=target_output_dir,
+                target_dir=target_full_dir,
                 total_pages=total_pages,
             )
 

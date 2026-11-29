@@ -227,54 +227,138 @@ class TestEvaluationControlServer(EphemeralServerTestCase):
             shutil.rmtree(temp_root, ignore_errors=True)
 
     def test_api_run_bypasses_cache_when_verification_layers_differ(self) -> None:
-        cached_dom = make_test_dom("Sample text", document_id="doc_layer_cache", source_filename="Document 8.pdf")
-        self.server.session_context._preset_cache.put(
-            "src/e2e/Document 8.pdf",
-            "docling_fast",
-            {
-                "dom": cached_dom.to_dict(),
-                "decision": {
-                    "chosen_preset": "docling_fast",
-                    "status": "ACCEPT",
-                    "overall_confidence": 0.99,
-                    "per_page_confidence": {"1": 0.99},
-                    "selected_layers": ["symbols"],
-                },
-                "violations": [],
-                "plan": {"verification_layers": ["symbols"]},
-            },
-            language="pl",
+        temp_root = tempfile.mkdtemp(prefix="eval_cache_root_")
+        orig_root = self.server.session_context.repo_root
+        cached_dom = make_test_dom(
+            "Sample text",
+            document_id="doc_layer_cache",
+            source_filename="Document 8.pdf",
+            total_pages=6,
         )
-
-        captured: Dict[str, Any] = {}
-
-        def fake_run_pipeline(**kwargs: Any) -> Dict[str, Any]:
-            captured.update(kwargs)
-            return {
-                "dom": cached_dom.to_dict(),
-                "decision": {
-                    "chosen_preset": "docling_fast",
-                    "status": "ACCEPT",
-                    "overall_confidence": 0.98,
-                    "per_page_confidence": {"1": 0.98},
-                    "selected_layers": ["symbols", "diacritics"],
+        try:
+            self.server.session_context.repo_root = temp_root
+            self.server.session_context._preset_cache.put(
+                "src/e2e/Document 8.pdf",
+                "docling_fast",
+                {
+                    "dom": cached_dom.to_dict(),
+                    "decision": {
+                        "chosen_preset": "docling_fast",
+                        "status": "ACCEPT",
+                        "overall_confidence": 0.99,
+                        "per_page_confidence": {"1": 0.99},
+                        "selected_layers": ["symbols"],
+                    },
+                    "violations": [],
+                    "plan": {"verification_layers": ["symbols"]},
                 },
-                "violations": [],
-                "plan": None,
-            }
+                language="pl",
+            )
 
-        with patch("src.pipeline.orchestrator.run_pipeline", side_effect=fake_run_pipeline):
-            status, resp = self._post_json("/api/run", {
-                "pdf_path": "src/e2e/Document 8.pdf",
-                "preset": "docling_fast",
-                "language": "pl",
-                "target_threshold": 0.85,
-                "verification_layers": ["symbols", "diacritics"],
-            })
-        self.assertEqual(status, 200)
-        self.assertFalse(resp.get("cached", False))
-        self.assertEqual(captured.get("verification_layers"), ["symbols", "diacritics"])
-        self.assertIsNotNone(captured.get("cached_dom_lookup"))
+            captured: Dict[str, Any] = {}
+
+            def fake_run_pipeline(**kwargs: Any) -> Dict[str, Any]:
+                captured.update(kwargs)
+                return {
+                    "dom": cached_dom.to_dict(),
+                    "decision": {
+                        "chosen_preset": "docling_fast",
+                        "status": "ACCEPT",
+                        "overall_confidence": 0.98,
+                        "per_page_confidence": {"1": 0.98},
+                        "selected_layers": ["symbols", "diacritics"],
+                    },
+                    "violations": [],
+                    "plan": None,
+                }
+
+            with patch("src.pipeline.orchestrator.run_pipeline", side_effect=fake_run_pipeline):
+                status, resp = self._post_json("/api/run", {
+                    "pdf_path": "src/e2e/Document 8.pdf",
+                    "preset": "docling_fast",
+                    "language": "pl",
+                    "target_threshold": 0.85,
+                    "verification_layers": ["symbols", "diacritics"],
+                })
+            self.assertEqual(status, 200)
+            self.assertFalse(resp.get("cached", False))
+            self.assertEqual(captured.get("verification_layers"), ["symbols", "diacritics"])
+            self.assertIsNotNone(captured.get("cached_dom_lookup"))
+        finally:
+            self.server.session_context.repo_root = orig_root
+            self.server.session_context._preset_cache.invalidate_document()
+            shutil.rmtree(temp_root, ignore_errors=True)
+
+    def test_api_run_rejects_cached_dom_with_mismatched_page_count(self) -> None:
+        temp_root = tempfile.mkdtemp(prefix="eval_mismatch_root_")
+        orig_root = self.server.session_context.repo_root
+        stale_1page_dom = make_test_dom(
+            "Stale synthetic DOM",
+            document_id="doc_stale_1p",
+            source_filename="Document 8.pdf",
+            total_pages=1,
+        )
+        fresh_6page_dom = make_test_dom(
+            "Fresh parsed text",
+            document_id="doc_fresh_6p",
+            source_filename="Document 8.pdf",
+            total_pages=6,
+        )
+        try:
+            self.server.session_context.repo_root = temp_root
+            self.server.session_context._preset_cache.put(
+                "src/e2e/Document 8.pdf",
+                "docling_deep",
+                {
+                    "dom": stale_1page_dom.to_dict(),
+                    "decision": {
+                        "chosen_preset": "docling_deep",
+                        "status": "ACCEPT",
+                        "overall_confidence": 1.0,
+                        "per_page_confidence": {"1": 1.0},
+                        "selected_layers": ["diacritics", "tables", "geometry"],
+                    },
+                    "violations": [],
+                    "plan": {"verification_layers": ["diacritics", "tables", "geometry"]},
+                },
+                language="pl",
+            )
+
+            captured: Dict[str, Any] = {}
+
+            def fake_run_pipeline(**kwargs: Any) -> Dict[str, Any]:
+                captured.update(kwargs)
+                lookup = kwargs.get("cached_dom_lookup")
+                captured["looked_up_dom"] = lookup("docling_deep") if callable(lookup) else "NOT_CALLABLE"
+                return {
+                    "dom": fresh_6page_dom.to_dict(),
+                    "decision": {
+                        "chosen_preset": "docling_deep",
+                        "status": "ACCEPT",
+                        "overall_confidence": 0.95,
+                        "per_page_confidence": {str(i): 0.95 for i in range(1, 7)},
+                        "selected_layers": ["diacritics", "tables", "geometry"],
+                    },
+                    "violations": [],
+                    "plan": None,
+                }
+
+            with patch("src.pipeline.orchestrator.run_pipeline", side_effect=fake_run_pipeline):
+                status, resp = self._post_json("/api/run", {
+                    "pdf_path": "src/e2e/Document 8.pdf",
+                    "preset": "docling_deep",
+                    "language": "pl",
+                    "target_threshold": 0.85,
+                    "verification_layers": ["diacritics", "tables", "geometry"],
+                })
+            self.assertEqual(status, 200)
+            self.assertFalse(resp.get("cached", False))
+            self.assertIsNone(captured.get("looked_up_dom"))
+            self.assertEqual(resp["dom"]["total_pages"], 6)
+        finally:
+            self.server.session_context.repo_root = orig_root
+            self.server.session_context._preset_cache.invalidate_document()
+            shutil.rmtree(temp_root, ignore_errors=True)
 
     def test_discovery_metadata_includes_selected_layers(self) -> None:
         temp_root = tempfile.mkdtemp(prefix="eval_disc_root_")

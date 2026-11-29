@@ -6,6 +6,8 @@ Integration tests for threshold-aware cache reuse, replanning, and UI submit but
 
 from __future__ import annotations
 
+import shutil
+import tempfile
 from typing import Any, Dict
 from unittest.mock import patch
 
@@ -16,6 +18,16 @@ from src.tests.conftest import EphemeralServerTestCase, http_get, http_post_json
 class TestThresholdCacheReplan(EphemeralServerTestCase):
     """Verifies that raising target_threshold bypasses insufficient cached runs and reuses deterministic DOMs."""
 
+    def setUp(self) -> None:
+        self._orig_repo_root = self.server.session_context.repo_root
+        self._temp_root = tempfile.mkdtemp(prefix="thresh_cache_")
+        self.server.session_context.repo_root = self._temp_root
+
+    def tearDown(self) -> None:
+        self.server.session_context.repo_root = self._orig_repo_root
+        self.server.session_context._preset_cache.invalidate_document()
+        shutil.rmtree(self._temp_root, ignore_errors=True)
+
     def _get(self, path: str) -> tuple[int, str, Dict[str, str]]:
         return http_get(f"{self.base_url}{path}")
 
@@ -23,7 +35,12 @@ class TestThresholdCacheReplan(EphemeralServerTestCase):
         return http_post_json(f"{self.base_url}{path}", data)
 
     def test_api_run_respects_raised_threshold_and_passes_cached_dom_lookup(self) -> None:
-        cached_dom = make_test_dom("Sample text", document_id="doc_deep_cached", source_filename="doc.pdf")
+        cached_dom = make_test_dom(
+            "Sample text",
+            document_id="doc_deep_cached",
+            source_filename="Document 8.pdf",
+            total_pages=6,
+        )
         cached_result = {
             "dom": cached_dom.to_dict(),
             "decision": {

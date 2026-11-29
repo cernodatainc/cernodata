@@ -43,6 +43,14 @@ async function startViewer() {
             hydrateViewer(data, targetPageParam);
             return;
         }
+        const errData = await resp.json().catch(() => ({}));
+        const errMsg = errData.error || resp.statusText || `HTTP ${resp.status}`;
+        console.warn('[WARN] Failed to load viewer data:', errMsg);
+        const banner = document.getElementById('statusBanner');
+        if (banner) {
+            banner.style.display = 'block';
+            banner.textContent = `[ERROR] Failed to load viewer data: ${errMsg}`;
+        }
     } catch (e) {
         console.log('[INFO] Backend /api/viewer_data not reachable, using offline state.');
     }

@@ -19,6 +19,14 @@ from src.utils import mkdirs
 class PlanningRoutesMixin(BaseApiRoutesMixin):
     """Mixin handling data shape criteria scoring and document plan configuration."""
 
+    def _resolve_planner_output_dir(self) -> str:
+        """Resolves output directory from server config or active session repo_root."""
+        explicit = getattr(self.server, "output_dir", None)
+        if explicit:
+            return str(explicit)
+        repo_root = getattr(self.session, "repo_root", None)
+        return os.path.join(repo_root, "output") if repo_root else "output"
+
     def _get_active_planner(self) -> PresetPlanner:
         """Returns the server's active PresetPlanner with custom presets loaded if present."""
         existing = getattr(self.server, "planner", None)
@@ -26,8 +34,7 @@ class PlanningRoutesMixin(BaseApiRoutesMixin):
             return existing
         custom_path = getattr(self.server, "custom_presets_path", None)
         if not custom_path:
-            out_dir = getattr(self.server, "output_dir", None) or "output"
-            custom_path = os.path.join(str(out_dir), "custom_presets.json")
+            custom_path = os.path.join(self._resolve_planner_output_dir(), "custom_presets.json")
         if custom_path and os.path.isfile(str(custom_path)):
             return PresetPlanner(custom_presets_path=str(custom_path))
         return PresetPlanner()
@@ -112,7 +119,7 @@ class PlanningRoutesMixin(BaseApiRoutesMixin):
         self.session.submitted_plan = plan
         setattr(self.server, "submitted_plan", plan)
 
-        out_dir = getattr(self.server, "output_dir", None) or "output"
+        out_dir = self._resolve_planner_output_dir()
         if out_dir:
             mkdirs(out_dir)
             plan_file = os.path.join(out_dir, "plan.json")
