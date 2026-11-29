@@ -2653,3 +2653,33 @@ body.show-key-hints [data-key-hint]::after {
     box-shadow: 0 0 0 2px var(--ui-blue-border);
     background: var(--ui-blue-bg);
 }
+
+/* DOM-edit test re-run button and active tests display */
+
+#btnRerunTests.has-pending-edits {
+    background: var(--ui-blue-bg);
+    border-color: var(--ui-blue);
+    color: var(--ui-blue);
+    font-weight: 600;
+}
+
+.tolerance-active-tests-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.tolerance-test-pill {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--ui-blue-bg);
+    border: 1px solid var(--ui-blue-border);
+    color: var(--ui-blue);
+}
+
+.tolerance-tests-actions {
+    margin-top: 8px;
+}

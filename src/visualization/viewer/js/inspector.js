@@ -197,6 +197,7 @@ function onManualCoordChange() {
 
     renderCutoutPreview(node.node_id, node.bounding_box, 'cutoutPreviewImg_' + node.node_id, isCutoutUnskewed);
     renderSVGOverlays();
+    if (typeof markDomEdited === 'function') markDomEdited('bbox_edit');
 }
 
 /**
@@ -282,6 +283,7 @@ function updateCorrectionNote(nodeId, text) {
     }
     renderDOMTree();
     if (typeof renderLiveOutput === 'function') renderLiveOutput();
+    if (typeof markDomEdited === 'function') markDomEdited('text_edit');
 }
 
 /**

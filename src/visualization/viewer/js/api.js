@@ -360,20 +360,32 @@ async function saveAnnotations(quiet = false) {
     updateAllClientCaches();
 
     try {
+        const shouldReverify = !quiet && typeof hasPendingDomEdits === 'function' && hasPendingDomEdits();
+        const saveBody = {
+            dom: domData,
+            raw_dom: (typeof rawDomData !== 'undefined') ? rawDomData : domData,
+            diff: diffPayload,
+            violations: (typeof violationsData !== 'undefined') ? violationsData : [],
+            decision: (typeof decisionData !== 'undefined') ? decisionData : {},
+            output_dir: cleanOutDir
+        };
+        if (shouldReverify) {
+            saveBody.reverify = true;
+            saveBody.verification_layers = (typeof getActiveViewerVerificationLayers === 'function') ? getActiveViewerVerificationLayers() : null;
+            saveBody.language = typeof activeLanguage !== 'undefined' ? activeLanguage : 'en';
+            if (decisionData && decisionData.target_confidence_threshold !== undefined) saveBody.target_threshold = decisionData.target_confidence_threshold;
+            saveBody.edit_kinds = Array.from(pendingDomEditKinds);
+        }
         const res = await fetch('/api/save_dom', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-                dom: domData,
-                raw_dom: (typeof rawDomData !== 'undefined') ? rawDomData : domData,
-                diff: diffPayload,
-                violations: (typeof violationsData !== 'undefined') ? violationsData : [],
-                decision: (typeof decisionData !== 'undefined') ? decisionData : {},
-                output_dir: cleanOutDir
-            })
+            body: JSON.stringify(saveBody)
         });
         if (res.ok) {
             const data = await res.json();
+            if (data.decision && typeof applyReverifyResponse === 'function') {
+                applyReverifyResponse(data);
+            }
             updateAllClientCaches();
             if (!quiet && banner) {
                 banner.textContent = `[OK] Annotations saved successfully to '${data.path}'.`;

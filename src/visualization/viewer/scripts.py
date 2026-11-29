@@ -35,6 +35,7 @@ JS_MODULE_ORDER: List[str] = [
     "rule_tolerances.js",
     "diff_overlay.js",
     "workspace_dock.js",
+    "reverify.js",
     "api.js",
     "app.js",
 ]
