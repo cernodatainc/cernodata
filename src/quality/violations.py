@@ -136,9 +136,13 @@ def detect_quality_violations(
 
     garbage_threshold = float(load_quality_config().get("garbage_threshold", 0.05))
     counter = 1
+    node_by_id: Dict[str, DOMNode] = {n.node_id: n for n in dom.nodes}
+    node_suppressed_map: Dict[str, Dict[str, bool]] = {
+        n.node_id: get_suppressed_violation_lookup(n) for n in dom.nodes
+    }
 
     for node in dom.nodes:
-        existing_suppressed = get_suppressed_violation_lookup(node)
+        existing_suppressed = node_suppressed_map.get(node.node_id, {})
         preserved_viols = [
             dict(v)
             for v in node.violations
@@ -184,6 +188,17 @@ def detect_quality_violations(
         if is_active:
             layer_viols = check_fn(dom, counter=counter)
             counter += len(layer_viols)
+            for v in layer_viols:
+                n_id = v.get("node_id")
+                if n_id is not None and str(n_id) in node_by_id:
+                    existing_supp = node_suppressed_map.get(str(n_id), {})
+                    v_id = v.get("violation_id", "")
+                    r_type = v.get("rule_type", "")
+                    if v_id in existing_supp:
+                        v["suppressed"] = existing_supp[v_id]
+                    elif r_type in existing_supp:
+                        v["suppressed"] = existing_supp[r_type]
+                    node_by_id[str(n_id)].violations.append(v)
             violations.extend(layer_viols)
 
     violations.extend(_check_template_misapplication_violations(dom))

@@ -72,6 +72,8 @@ class StructureLayerHandler(VerificationLayerHandler):
         suppressed_types: Optional[Dict[str, bool]] = None,
         garbage_multiplier: float = 3.0,
     ) -> float:
+        if (suppressed_types or {}).get(VerificationLayer.STRUCTURE.value):
+            return 1.0
         raw_text = (node.content.get("raw_text") or "").strip()
         if node.type in ("paragraph", "heading") and not raw_text:
             return 0.0
@@ -144,6 +146,8 @@ class TablesLayerHandler(VerificationLayerHandler):
         suppressed_types: Optional[Dict[str, bool]] = None,
         garbage_multiplier: float = 3.0,
     ) -> float:
+        if (suppressed_types or {}).get(VerificationLayer.TABLES.value):
+            return 1.0
         if node.type == "table_grid":
             if "cell_alignment_score" in node.content:
                 return float(node.content["cell_alignment_score"])
@@ -210,6 +214,8 @@ class GeometryLayerHandler(VerificationLayerHandler):
         suppressed_types: Optional[Dict[str, bool]] = None,
         garbage_multiplier: float = 3.0,
     ) -> float:
+        if (suppressed_types or {}).get(VerificationLayer.GEOMETRY.value):
+            return 1.0
         bbox = node.bounding_box
         if bbox.width <= 0.0 or bbox.height <= 0.0 or bbox.x1 < bbox.x0 or bbox.y1 < bbox.y0:
             return 0.0
