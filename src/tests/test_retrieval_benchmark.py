@@ -95,6 +95,10 @@ class BenchmarkRetrievalTests(unittest.TestCase):
                 failed = _failed_ids([_dom(path, keep) for path in DOC_PATHS])
                 self.assertEqual(failed, _ids_for(mode))
 
+    # TODO(TASK-109): Simulate and assert the remaining failure modes in benchmark_questions.json
+    # (row_merge_in_table, column_shift_in_table, footnote_merged_into_body, detached_section_header)
+    # and assert that distractor_substrings are not matched as answers.
+
 
 if __name__ == "__main__":
     unittest.main()
