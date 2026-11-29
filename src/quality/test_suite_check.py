@@ -87,11 +87,19 @@ def run_test_suite_check(dom: DocumentDOM, payload: dict[str, Any]) -> list[dict
             for message in check_table_assertion(rows, table_rule)
         ]
         add("table", raw.get("description") or f"Every table has at least {table_rule.min_columns} columns", failures)
-    for index, item in enumerate(payload.get("questions", []), start=1):
-        case = RetrievalQuestionCase(
-            question_id=f"q{index}", question=item["question"], expected_answer_substrings=[item["expected_answer"]]
-        )
-        suite_q = RetrievalTestSuite(suite_name="web_hub", questions=[case])
-        add("question", f"{item['question']} -> {item['expected_answer']}",
-            _descriptions(evaluate_retrieval_suite([dom], suite_q)))
+    question_items = payload.get("questions", [])
+    if question_items:
+        cases = [
+            RetrievalQuestionCase(
+                question_id=f"q{index}",
+                question=item["question"],
+                expected_answer_substrings=[item["expected_answer"]],
+            )
+            for index, item in enumerate(question_items, start=1)
+        ]
+        violations = evaluate_retrieval_suite([dom], RetrievalTestSuite(suite_name="web_hub", questions=cases))
+        for case, item in zip(cases, question_items):
+            prefix = f"Retrieval question {case.question_id!r} "
+            failures = [str(v["description"]) for v in violations if str(v["description"]).startswith(prefix)]
+            add("question", f"{item['question']} -> {item['expected_answer']}", failures)
     return results
