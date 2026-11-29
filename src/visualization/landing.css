@@ -2291,6 +2291,149 @@ body.viewer-open-fullscreen {
     color: #991B1B;
 }
 
+/* Run Explorer Evaluation Tests Panel */
+
+.run-tests-pill {
+    display: inline-block;
+    margin-left: 4px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: #EFF6FF;
+    border: 1px solid #BFDBFE;
+    color: var(--accent-blue);
+    font-size: 0.72rem;
+    font-weight: 600;
+    vertical-align: middle;
+}
+
+.explorer-tests-panel {
+    margin: 10px 0 14px;
+    padding: 12px 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-card);
+}
+
+.explorer-tests-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 10px;
+}
+
+.explorer-tests-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.explorer-tests-title {
+    font-size: 0.85rem;
+    font-weight: 600;
+    color: var(--text-primary);
+}
+
+.explorer-tests-count {
+    font-size: 0.76rem;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #EFF6FF;
+    color: var(--accent-blue);
+}
+
+.explorer-tests-actions {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+
+.explorer-tests-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.explorer-test-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 10px;
+    border: 1px solid var(--border-color);
+    border-radius: 6px;
+    background: var(--bg-input);
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.explorer-test-chip:hover:not(:disabled) {
+    border-color: var(--accent-blue);
+    color: var(--text-primary);
+}
+
+.explorer-test-chip.active {
+    border-color: var(--accent-blue);
+    background: #F4F8FD;
+    color: var(--text-primary);
+}
+
+.explorer-test-chip.busy {
+    opacity: 0.65;
+    cursor: wait;
+}
+
+.explorer-test-check {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    height: 14px;
+    border: 1px solid var(--border-color);
+    border-radius: 3px;
+    background: #FFFFFF;
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--accent-blue);
+}
+
+.explorer-test-chip.active .explorer-test-check {
+    border-color: var(--accent-blue);
+    background: var(--accent-blue);
+    color: #FFFFFF;
+}
+
+.explorer-test-lvl {
+    font-size: 0.7rem;
+    font-weight: 700;
+    color: var(--text-muted);
+}
+
+.explorer-test-chip.active .explorer-test-lvl {
+    color: var(--accent-blue);
+}
+
+.explorer-test-score {
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: #EDF7F1;
+    color: var(--accent-green);
+}
+
+.explorer-tests-status {
+    margin-top: 8px;
+    font-size: 0.78rem;
+    color: var(--text-muted);
+    min-height: 16px;
+}
+
 
 
 /* Output expectations & test questions (TASK-107) */
