@@ -107,6 +107,10 @@ def _build_discovered_run_entry(r: Dict[str, Any], run_id: str, output_dir: str)
         per_page_confidence=r.get("per_page_confidence", {}),
         per_page_violations=r.get("per_page_violations", {}),
         timestamp=r.get("timestamp") or "",
+        selected_layers=r.get("selected_layers"),
+        layer_scores=r.get("layer_scores"),
+        language=r.get("language"),
+        target_threshold=r.get("target_threshold"),
     )
     entry["has_viewer"] = r.get("has_viewer", False)
     entry["has_dom"] = r.get("has_dom", False)

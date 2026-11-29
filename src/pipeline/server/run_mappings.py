@@ -182,6 +182,10 @@ def record_run_mapping(
     per_page_violations: Optional[Dict[str, int]] = None,
     timestamp: str = "",
     repo_root: Optional[str] = None,
+    selected_layers: Optional[List[str]] = None,
+    layer_scores: Optional[Dict[str, float]] = None,
+    language: Optional[str] = None,
+    target_threshold: Optional[float] = None,
 ) -> None:
     """
     Records an execution run mapping for an input document and persists it to disk.
@@ -196,8 +200,20 @@ def record_run_mapping(
         doc_entry = mappings.setdefault(norm_path, _make_doc_entry(norm_path))
 
         run_record = _make_run_record(
-            run_id, output_dir, preset, status, confidence, violations_count,
-            total_pages, per_page_confidence, per_page_violations, timestamp,
+            run_id,
+            output_dir,
+            preset,
+            status,
+            confidence,
+            violations_count,
+            total_pages,
+            per_page_confidence,
+            per_page_violations,
+            timestamp,
+            selected_layers=selected_layers,
+            layer_scores=layer_scores,
+            language=language,
+            target_threshold=target_threshold,
         )
 
         # Avoid duplicates for same run_id

@@ -15,7 +15,9 @@ from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Set
 
 from src.pipeline.server.http_utils import REPO_ROOT
+from src.quality.layers import DEFAULT_VERIFICATION_LAYERS
 from src.schemas import ValidatedRunArtifacts, load_validated_run_artifacts
+from src.utils import safe_load_json_dict
 
 logger = logging.getLogger("cernodata.server.discovery")
 
@@ -53,6 +55,10 @@ class RunMetadata:
     per_page_confidence: Dict[str, float] = field(default_factory=dict)
     per_page_violations: Dict[str, int] = field(default_factory=dict)
     per_page_nodes: Dict[str, int] = field(default_factory=dict)
+    selected_layers: List[str] = field(default_factory=list)
+    layer_scores: Dict[str, float] = field(default_factory=dict)
+    language: str = "en"
+    target_threshold: float = 0.82
     label: str = ""
 
     @classmethod
@@ -81,6 +87,25 @@ class RunMetadata:
         violations_count = len(active_viols_pages)
         label = f"{doc_name} [{chosen_preset} | {status} {conf_val:.4f} | {violations_count} viols] ({norm_rel})"
 
+        verif_res = safe_load_json_dict(os.path.join(match, "verification_result.json"))
+
+        plan = artifacts.plan
+        plan_layers = plan.verification_layers if plan else None
+        raw_layers = next(
+            (v for v in (artifacts.decision.selected_layers, verif_res.get("selected_layers"), plan_layers) if v is not None),
+            DEFAULT_VERIFICATION_LAYERS,
+        )
+        resolved_layers: List[str] = [str(x) for x in raw_layers]
+        raw_scores = artifacts.decision.layer_scores or verif_res.get("layer_scores") or {}
+        layer_scores: Dict[str, float] = {str(k): float(v) for k, v in raw_scores.items()}
+        language = str(artifacts.decision.language or (plan.language if plan else None) or "en")
+        target_threshold = float(
+            next(
+                (v for v in (artifacts.decision.target_confidence_threshold, plan.target_threshold if plan else None) if v is not None),
+                0.82,
+            )
+        )
+
         return cls(
             id=norm_rel,
             dir_path=norm_rel,
@@ -98,6 +123,10 @@ class RunMetadata:
             per_page_confidence=artifacts.decision.per_page_confidence,
             per_page_violations=dict(Counter(active_viols_pages)),
             per_page_nodes=dict(Counter(node_pages)),
+            selected_layers=list(resolved_layers),
+            layer_scores=layer_scores,
+            language=language,
+            target_threshold=target_threshold,
             label=label,
         )
 

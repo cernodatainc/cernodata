@@ -41,6 +41,8 @@ class DecisionTreeSchema(BaseModel):
     target_confidence_threshold: float = 0.82
     overall_confidence: Optional[float] = None
     per_page_confidence: Dict[str, float] = Field(default_factory=dict)
+    selected_layers: Optional[List[str]] = None
+    layer_scores: Dict[str, float] = Field(default_factory=dict)
     is_accepted: bool = True
     pages_requiring_slicing: List[int] = Field(default_factory=list)
     decision_tree: Dict[str, Any] = Field(default_factory=dict)
