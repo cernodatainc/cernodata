@@ -7,7 +7,7 @@ Pure helpers for normalizing paths and constructing run mapping records.
 from __future__ import annotations
 
 import os
-from typing import Any, Dict, Optional, Set
+from typing import Any, Dict, List, Optional, Set
 
 EXCLUDED_DIR_NAMES: Set[str] = {
     "test_output",
@@ -102,9 +102,13 @@ def make_run_record(
     per_page_confidence: Optional[Dict[str, float]],
     per_page_violations: Optional[Dict[str, int]],
     timestamp: str,
+    selected_layers: Optional[List[str]] = None,
+    layer_scores: Optional[Dict[str, float]] = None,
+    language: Optional[str] = None,
+    target_threshold: Optional[float] = None,
 ) -> Dict[str, Any]:
     """Constructs the canonical run record shared by persisted and discovered runs."""
-    return {
+    record: Dict[str, Any] = {
         "run_id": run_id,
         "output_dir": output_dir,
         "preset": preset,
@@ -116,3 +120,11 @@ def make_run_record(
         "per_page_violations": per_page_violations or {},
         "timestamp": timestamp,
     }
+    optional_fields: Dict[str, Any] = {
+        "selected_layers": list(selected_layers) if selected_layers is not None else None,
+        "layer_scores": dict(layer_scores) if layer_scores is not None else None,
+        "language": language,
+        "target_threshold": float(target_threshold) if target_threshold is not None else None,
+    }
+    record.update({k: v for k, v in optional_fields.items() if v is not None})
+    return record

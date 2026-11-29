@@ -20,7 +20,7 @@ from src.pipeline.artifact_registry import default_artifact_registry
 from src.pipeline.execution_models import AttemptRecord
 from src.pipeline.server.artifact_models import RunArtifacts, ViewerDataset
 from src.pipeline.server.page_images import load_or_render_page_images
-from src.utils import safe_load_json
+from src.utils import safe_load_json, safe_load_json_dict
 
 logger = logging.getLogger("cernodata.server.artifacts")
 
@@ -265,12 +265,11 @@ def build_viewer_dataset(
     det_langs = decision.get("detected_languages") if isinstance(decision, dict) else None
     detected_languages = det_langs if isinstance(det_langs, dict) else {}
 
-    verif_res = safe_load_json(os.path.join(resolved_output_dir, "verification_result.json"), {})
-    verif_layers = (
-        decision.get("selected_layers")
-        or verif_res.get("selected_layers")
-        or (plan.get("verification_layers") if plan else None)
-        or []
+    verif_res = safe_load_json_dict(os.path.join(resolved_output_dir, "verification_result.json"))
+    plan_layers = plan.get("verification_layers") if plan is not None else None
+    verif_layers: List[Any] = next(
+        (v for v in (decision.get("selected_layers"), verif_res.get("selected_layers"), plan_layers) if v is not None),
+        [],
     )
     layer_scores = decision.get("layer_scores") or verif_res.get("layer_scores") or {}
 

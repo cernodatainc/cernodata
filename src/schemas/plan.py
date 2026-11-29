@@ -19,6 +19,7 @@ class PlannerCriteriaSchema(BaseModel):
     target: str = "high_precision_structure"
     security: str = "air_gapped_local"
     hardware: Optional[str] = None
+    verification_layers: Optional[List[str]] = None
 
 
 class DocumentPlanSchema(BaseModel):
@@ -40,4 +41,5 @@ class DocumentPlanSchema(BaseModel):
     suggested_order: List[str] = Field(default_factory=list)
     overridden: bool = False
     scores: Dict[str, float] = Field(default_factory=dict)
+    verification_layers: Optional[List[str]] = None
     created_at: str = Field(default="")
