@@ -380,6 +380,12 @@ class TestPlanner(unittest.TestCase):
                 self.assertIn("Preset: docling_deep", logs_joined)
                 self.assertNotIn("Preset: docling_fast", logs_joined)
 
+    def test_ingestion_config_test_suite_path_round_trip(self):
+        cfg = IngestionConfig.from_dict({"test_suite_path": "suites/invoice.json"})
+        self.assertEqual(cfg.test_suite_path, "suites/invoice.json")
+        self.assertEqual(cfg.to_dict()["test_suite_path"], "suites/invoice.json")
+        self.assertIsNone(IngestionConfig.from_dict({}).test_suite_path)
+
 
 if __name__ == "__main__":
     unittest.main()
