@@ -1,5 +1,5 @@
 """
-src/meta_checks/check_ast.py
+src/meta_checks/python/check_ast.py
 
 AST-based verification tool for detecting unused imports, undefined type annotations,
 BOM markers, mutable default argument anti-patterns, bare except clauses, silent exception
@@ -15,11 +15,11 @@ import builtins
 import sys
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
+REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from src.meta_checks.check_function_parameters import inspect_file as inspect_parameter_lines
+from src.meta_checks.python.check_function_parameters import inspect_file as inspect_parameter_lines
 
 COMMON_TYPING_SYMBOLS = {
     "List",

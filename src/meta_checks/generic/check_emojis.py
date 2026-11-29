@@ -1,5 +1,5 @@
 """
-src/meta_checks/check_emojis.py
+src/meta_checks/generic/check_emojis.py
 
 Verifies compliance with repository-wide Strict Emoji Ban across Python,
 Markdown, and HTML files.
@@ -22,7 +22,7 @@ TARGET_PATTERNS = [
 
 
 def check_files(root_dir: str | Path | None = None) -> int:
-    repo_root = Path(root_dir) if root_dir else Path(__file__).resolve().parents[2]
+    repo_root = Path(root_dir) if root_dir else Path(__file__).resolve().parents[3]
     files_to_check: set[Path] = set()
 
     for pattern in TARGET_PATTERNS:

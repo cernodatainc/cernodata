@@ -1,5 +1,5 @@
 """
-src/tests/test_check_function_parameters.py
+src/meta_checks/tests/test_check_function_parameters.py
 
 Unit tests for function parameter layout enforcement:
 - Either all function parameters are on the same line (120 character limit)
@@ -11,7 +11,7 @@ from __future__ import annotations
 import unittest
 from pathlib import Path
 
-from src.meta_checks.check_function_parameters import (
+from src.meta_checks.python.check_function_parameters import (
     check_files,
     inspect_file,
     inspect_source,
@@ -143,7 +143,7 @@ class TestFunctionParameterLayout(unittest.TestCase):
 
     def test_repository_files_compliant(self) -> None:
         """Verifies that all Python files in src/ comply with parameter layout."""
-        repo_root = Path(__file__).resolve().parents[2]
+        repo_root = Path(__file__).resolve().parents[3]
         res = check_files(repo_root / "src")
         self.assertEqual(res, 0)
 
