@@ -126,11 +126,12 @@ function renderFileRunsView(titleEl, tableHead, tbody) {
             const rowClass = isSelectedRun ? 'explorer-row-selected' : '';
             const statusBadgeClass = (run.status === 'ACCEPT') ? 'badge-accept' : 'badge-warn';
             const scoreFormatted = Number(run.overall_confidence).toFixed(4);
+            const testsPill = (typeof renderRunTestsCompactBadge === 'function') ? renderRunTestsCompactBadge(run) : '';
 
             rowsHtml += `<tr class="${rowClass}" data-run-id="${escapeHtml(run.run_id)}" data-doc-path="${escapeHtml(docPath)}"`
                 + ` onclick="selectExplorerRun('${escapeHtml(run.run_id)}', '${escapeHtml(run.output_dir)}', '${escapeHtml(docPath)}')" `
                 + ` oncontextmenu="handleExplorerRunContextMenu(event, '${escapeHtml(run.run_id)}', '${escapeHtml(run.output_dir)}', '${escapeHtml(docPath)}')">`
-                + `<td><span class="run-id-cell">${escapeHtml(run.run_id)}</span></td><td><span class="preset-badge">${escapeHtml(run.preset)}</span></td>`
+                + `<td><span class="run-id-cell">${escapeHtml(run.run_id)}</span></td><td><span class="preset-badge">${escapeHtml(run.preset)}</span> ${testsPill}</td>`
                 + `<td><span class="score-num">${scoreFormatted}</span></td><td><span class="viol-count">${run.violations_count || 0}</span></td>`
                 + `<td><span class="badge ${statusBadgeClass}">${escapeHtml(run.status)}</span></td><td><span class="run-time-sub">${escapeHtml(run.timestamp || '-')}</span></td>`
                 + `<td class="action-cell"><button class="btn btn-secondary btn-xs" onclick="event.stopPropagation(); selectExplorerRun('${escapeHtml(run.run_id)}', '${escapeHtml(run.output_dir)}', '${escapeHtml(docPath)}')">Inspect pages</button> `
@@ -224,6 +225,10 @@ function renderRunPagesView(titleEl, container) {
             + `<div class="page-card-body"><span class="page-card-viols ${violCls}">${pViols} viols</span><button class="btn btn-xs btn-secondary page-card-btn">View page</button></div></div>`;
     }
 
+    const testsPanelHtml = (typeof renderExplorerRunTestsPanel === 'function')
+        ? renderExplorerRunTestsPanel(doc, run)
+        : '';
+
     container.innerHTML = `<div class="page-breakdown-header"><div class="page-breakdown-title">`
         + `<button class="btn btn-secondary btn-xs" onclick="selectExplorerDoc('${escapeHtml(doc.file_path)}')">Back to file runs</button>`
         + `<span class="breakdown-run-id">${escapeHtml(run.run_id)}</span>`
@@ -231,6 +236,7 @@ function renderRunPagesView(titleEl, container) {
         + `<div class="page-breakdown-meta"><span class="score-num breakdown-score-text">Score: ${scoreFormatted}</span>`
         + `<span class="badge ${statusClass}">${escapeHtml(run.status)}</span>`
         + `<span class="breakdown-viols-sub">${run.violations_count || 0} total viols</span></div></div>`
+        + testsPanelHtml
         + `<div class="page-cards-grid">${cardsHtml}</div>`;
 }
 

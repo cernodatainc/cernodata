@@ -22,6 +22,7 @@ LANDING_MODULE_ORDER: List[str] = [
     "hints.js",
     "explorer.js",
     "explorer_views.js",
+    "explorer_tests.js",
     "context_menu.js",
     "discovery.js",
     "app.js",
