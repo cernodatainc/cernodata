@@ -18,7 +18,7 @@ from src.dom import DocumentDOM
 from src.quality.evaluator import evaluate_document_confidence
 from src.quality.layers import normalize_layer_name, normalize_layers
 from src.quality.violations import detect_quality_violations
-from src.utils import mkdirs, safe_load_json, save_json
+from src.utils import mkdirs, safe_load_json_dict, save_json
 
 logger = logging.getLogger("cernodata.quality.materialization")
 
@@ -145,6 +145,50 @@ class MaterializedVerificationResult:
         return save_json(os.path.join(out_dir, "verification_result.json"), self.to_dict())
 
 
+def _sync_attempts_for_reverification(
+    existing_attempts: Any,
+    chosen_preset: Optional[str],
+    overall_conf: float,
+    per_page_conf: Dict[int, float],
+    violations: List[Dict[str, Any]],
+    is_accepted: bool,
+    status: str,
+) -> List[Dict[str, Any]]:
+    """Updates matching attempt entry with recalculated verification scores."""
+    if not isinstance(existing_attempts, list) or not existing_attempts:
+        return []
+    synced = [dict(att) for att in existing_attempts if isinstance(att, dict)]
+    if not synced:
+        return []
+    target_idx = next(
+        (i for i, att in enumerate(synced) if chosen_preset and att.get("preset") == chosen_preset),
+        len(synced) - 1,
+    )
+    page_viol_counts: Dict[str, int] = {}
+    for v in violations:
+        p_key = str(v.get("global_page_index", 1))
+        page_viol_counts[p_key] = page_viol_counts.get(p_key, 0) + 1
+
+    target = synced[target_idx]
+    target["overall_confidence"] = overall_conf
+    target["per_page_confidence"] = {str(k): v for k, v in per_page_conf.items()}
+    target["violations_count"] = len(violations)
+    target["per_page_violations"] = page_viol_counts
+    target["is_accepted"] = is_accepted
+    target["status"] = status
+    return synced
+
+
+def _set_plan_layers(plan_obj: Any, active_layers: List[str]) -> None:
+    """Updates verification_layers on a plan dictionary and its nested criteria if present."""
+    if not isinstance(plan_obj, dict):
+        return
+    plan_obj["verification_layers"] = list(active_layers)
+    criteria = plan_obj.get("criteria")
+    if isinstance(criteria, dict):
+        criteria["verification_layers"] = list(active_layers)
+
+
 def materialize_document_verification(
     dom: DocumentDOM,
     selected_layers: Optional[Sequence[str]] = None,
@@ -157,6 +201,20 @@ def materialize_document_verification(
     Evaluates violations and confidence scores based on selected verification layers in a materialized manner.
     Mutates node.violations in-place on DOM and persists artifacts when output_dir is provided.
     """
+    existing_dec = safe_load_json_dict(os.path.join(output_dir, "decision_tree.json")) if output_dir else {}
+    existing_plan_res = safe_load_json_dict(os.path.join(output_dir, "plan_execution_result.json")) if output_dir else {}
+    existing_plan = safe_load_json_dict(os.path.join(output_dir, "plan.json")) if output_dir else {}
+    raw_plan_dec = existing_plan_res.get("decision")
+    existing_plan_dec: Dict[str, Any] = raw_plan_dec if isinstance(raw_plan_dec, dict) else {}
+
+    chosen_preset: Optional[str] = (
+        existing_dec.get("chosen_preset")
+        or existing_plan_res.get("chosen_preset")
+        or existing_plan_dec.get("chosen_preset")
+        or existing_plan.get("primary_preset")
+    )
+    preset_id: Optional[str] = existing_dec.get("preset_id") or chosen_preset
+
     active_layers = normalize_layers(selected_layers)
     violations = detect_quality_violations(dom, language=language, layers=active_layers)
     metrics = evaluate_document_confidence(dom, language=language, layers=active_layers)
@@ -171,6 +229,9 @@ def materialize_document_verification(
 
     decision_record: Dict[str, Any] = {
         "language": language,
+        "detected_languages": metrics.get("detected_languages", {}),
+        "detected_language_confidences": metrics.get("detected_language_confidences", {}),
+        "primary_detected_language": metrics.get("primary_detected_language", "en"),
         "target_confidence_threshold": target_threshold,
         "overall_confidence": overall_conf,
         "per_page_confidence": per_page_conf,
@@ -189,6 +250,22 @@ def materialize_document_verification(
             ),
         },
     }
+    if chosen_preset:
+        decision_record["chosen_preset"] = chosen_preset
+    if preset_id:
+        decision_record["preset_id"] = preset_id
+
+    synced_attempts = _sync_attempts_for_reverification(
+        existing_attempts=existing_dec.get("attempts") or existing_plan_dec.get("attempts"),
+        chosen_preset=chosen_preset,
+        overall_conf=overall_conf,
+        per_page_conf=per_page_conf,
+        violations=violations,
+        is_accepted=is_accepted,
+        status=status,
+    )
+    if synced_attempts:
+        decision_record["attempts"] = synced_attempts
 
     result = MaterializedVerificationResult.from_decision(
         dom=dom,
@@ -227,16 +304,36 @@ def materialize_document_verification(
         save_json(os.path.join(output_dir, "decision_tree.json"), decision_record)
         save_json(os.path.join(output_dir, "document_dom.json"), dom.to_dict())
 
-        plan_res_file = os.path.join(output_dir, "plan_execution_result.json")
-        plan_data = safe_load_json(plan_res_file)
-        if isinstance(plan_data, dict):
-            plan_data.update({
+        if existing_plan_res:
+            existing_plan_res.update({
                 "decision": decision_record,
+                "overall_confidence": overall_conf,
+                "per_page_confidence": per_page_conf,
+                "layer_scores": layer_scores,
                 "total_violations": len(violations),
                 "status": status,
                 "selected_layers": active_layers,
                 "materialized_at": materialized_time,
             })
-            save_json(plan_res_file, plan_data)
+            _set_plan_layers(existing_plan_res.get("plan"), active_layers)
+            save_json(os.path.join(output_dir, "plan_execution_result.json"), existing_plan_res)
+
+        if existing_plan:
+            _set_plan_layers(existing_plan, active_layers)
+            save_json(os.path.join(output_dir, "plan.json"), existing_plan)
+
+        diff_file = os.path.join(output_dir, "run_diff.json")
+        diff_json = safe_load_json_dict(diff_file)
+        if diff_json:
+            scoring = diff_json.setdefault("scoring", {})
+            raw_overall = scoring.get("raw_overall_confidence")
+            scoring["current_overall_confidence"] = overall_conf
+            scoring["status"] = status
+            if raw_overall is not None:
+                try:
+                    scoring["score_delta"] = round(overall_conf - float(raw_overall), 4)
+                except (ValueError, TypeError):
+                    logger.debug("Ignoring non-numeric raw_overall_confidence %r", raw_overall)
+            save_json(diff_file, diff_json)
 
     return result

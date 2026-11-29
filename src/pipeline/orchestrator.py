@@ -21,7 +21,7 @@ from src.quality.materialization import (
     MaterializedVerificationResult,
     materialize_document_verification,
 )
-from src.utils import resolve_pdf_path
+from src.utils import resolve_pdf_path, safe_load_json_dict
 
 __all__ = [
     "PipelineOrchestrator",
@@ -124,11 +124,39 @@ class PipelineOrchestrator:
                 raise FileNotFoundError(f"document_dom.json not found in output directory: {output_dir}")
             dom = DocumentDOM.load(dom_path)
 
-        thresh = target_threshold if target_threshold is not None else DEFAULT_TARGET_CONFIDENCE_THRESHOLD
+        dec_dict = safe_load_json_dict(os.path.join(output_dir, "decision_tree.json"))
+        verif_dict = safe_load_json_dict(os.path.join(output_dir, "verification_result.json"))
+        plan_dict = safe_load_json_dict(os.path.join(output_dir, "plan.json"))
+
+        resolved_layers: Optional[Sequence[str]] = selected_layers
+        if resolved_layers is None:
+            resolved_layers = next(
+                (v for v in (
+                    dec_dict.get("selected_layers"),
+                    verif_dict.get("selected_layers"),
+                    plan_dict.get("verification_layers"),
+                ) if v is not None),
+                None,
+            )
+
+        resolved_language: Optional[str] = next(
+            (v for v in (language, dec_dict.get("language"), plan_dict.get("language")) if v is not None),
+            "en",
+        )
+        raw_thresh = next(
+            (v for v in (
+                target_threshold,
+                dec_dict.get("target_confidence_threshold"),
+                plan_dict.get("target_threshold"),
+            ) if v is not None),
+            DEFAULT_TARGET_CONFIDENCE_THRESHOLD,
+        )
+        thresh = float(raw_thresh)
+
         return materialize_document_verification(
             dom=dom,
-            selected_layers=selected_layers,
-            language=language,
+            selected_layers=resolved_layers,
+            language=resolved_language,
             target_threshold=thresh,
             output_dir=output_dir,
             persist=True,
