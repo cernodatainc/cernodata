@@ -47,15 +47,39 @@ def _descriptions(violations: list[dict[str, Any]]) -> list[str]:
     return [str(v["description"]) for v in violations]
 
 
+def _parse_required_headers(raw_headers: Any) -> list[dict[str, str]]:
+    if raw_headers is None:
+        return []
+    if not isinstance(raw_headers, list) or any(not isinstance(text, str) for text in raw_headers):
+        raise ValueError("required_headers must be a list of strings")
+    return [{"text": text.strip()} for text in raw_headers if text.strip()]
+
+
+def _parse_questions(raw_questions: Any) -> list[dict[str, str]]:
+    if raw_questions is None:
+        return []
+    if not isinstance(raw_questions, list):
+        raise ValueError("questions must be a list")
+    parsed: list[dict[str, str]] = []
+    for item in raw_questions:
+        if not isinstance(item, dict):
+            raise ValueError("each question must be an object")
+        question = item.get("question")
+        expected = item.get("expected_answer")
+        if not isinstance(question, str) or not isinstance(expected, str) or not question.strip() or not expected.strip():
+            raise ValueError("each question must have non-empty 'question' and 'expected_answer' strings")
+        parsed.append({"question": question.strip(), "expected_answer": expected.strip()})
+    return parsed
+
+
 def run_test_suite_check(dom: DocumentDOM, payload: dict[str, Any]) -> list[dict[str, Any]]:
     """Returns one {id, type, label, passed, detail} record per rule and question in payload."""
     template = _load_template(payload.get("template"))
-    headers = template.get("required_headers", []) + [
-        {"text": text.strip()} for text in payload.get("required_headers", []) if text.strip()
-    ]
+    headers = template.get("required_headers", []) + _parse_required_headers(payload.get("required_headers"))
     tables = template.get("table_rules", []) + (
         [{"min_columns": int(payload["min_table_columns"])}] if payload.get("min_table_columns") else []
     )
+    question_items = _parse_questions(payload.get("questions"))
     table_rows = [node.table_rows or [] for node in dom.nodes if node.table_rows is not None]
     results: list[dict[str, Any]] = []
 
@@ -87,7 +111,6 @@ def run_test_suite_check(dom: DocumentDOM, payload: dict[str, Any]) -> list[dict
             for message in check_table_assertion(rows, table_rule)
         ]
         add("table", raw.get("description") or f"Every table has at least {table_rule.min_columns} columns", failures)
-    question_items = payload.get("questions", [])
     if question_items:
         cases = [
             RetrievalQuestionCase(

@@ -74,3 +74,18 @@ class TestUiTestSuiteRoutes(EphemeralServerTestCase):
         status, body = self._check({"required_headers": ["Overview"]})
         self.assertEqual(status, 400)
         self.assertIn("run the pipeline first", body["error"])
+
+    def test_validates_malformed_payload_fields(self) -> None:
+        status, body = self._check({"required_headers": None, "questions": None})
+        self.assertEqual(status, 200)
+        self.assertEqual(body["results"], [])
+
+        for bad_payload in (
+            {"required_headers": "Overview"},
+            {"questions": [{}]},
+            {"min_table_columns": "abc"},
+        ):
+            with self.subTest(payload=bad_payload):
+                status, body = self._check(bad_payload)
+                self.assertEqual(status, 400)
+                self.assertTrue(body.get("error"))
