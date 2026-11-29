@@ -27,16 +27,18 @@ class PipelineArtifactPipeline:
         violations: List[Dict[str, Any]],
         config: IngestionConfig,
         plan: Optional[DocumentPlan] = None,
-        render_overlays_fn: Any = render_visual_overlays,
-        export_artifacts_fn: Any = export_pipeline_artifacts,
+        render_overlays_fn: Any = None,
+        export_artifacts_fn: Any = None,
         export_viewer_fn: Any = None,
     ) -> PipelineExecutionResult:
         """Renders visual overlays, writes output JSON files, and packages result dictionary."""
+        target_render_fn = render_overlays_fn or render_visual_overlays
+        target_export_fn = export_artifacts_fn or export_pipeline_artifacts
         plan_dict = plan.to_dict() if plan else None
-        rendered_images = render_overlays_fn(
+        rendered_images = target_render_fn(
             pdf_path, dom, violations, config.visualize, config.output_dir, decision=decision
         )
-        dom_json_path, violations_json_path, plan_result_path = export_artifacts_fn(
+        dom_json_path, violations_json_path, plan_result_path = target_export_fn(
             dom, decision, violations, config.language, config.output_dir, plan=plan_dict
         )
         export_legacy_viewer = bool(config.get_option("export_legacy_viewer", False))

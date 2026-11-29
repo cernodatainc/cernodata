@@ -330,6 +330,7 @@ class TestPlanner(unittest.TestCase):
             self.assertEqual(res["plan"]["primary_preset"], "docling_deep")
 
     def test_server_run_with_explicit_preset_overrides_session_submitted_plan(self):
+        import tempfile
         from src.pipeline.server.preset_cache import PresetCache
         from src.tests.conftest import http_post_json, running_test_server
 
@@ -349,9 +350,11 @@ class TestPlanner(unittest.TestCase):
             "Sprawozdanie finansowe za rok obrotowy 2024.",
             document_id="d8",
             source_filename="Document 8.pdf",
+            total_pages=6,
             node_type="text",
         )
-        with running_test_server() as (srv, base_url):
+        with tempfile.TemporaryDirectory() as tmp_root, running_test_server() as (srv, base_url):
+            srv.session_context.repo_root = tmp_root
             # Simulate a previously loaded or submitted plan with docling_fast
             srv.session_context.submitted_plan = DocumentPlan(
                 document_path="src/e2e/Document 8.pdf",

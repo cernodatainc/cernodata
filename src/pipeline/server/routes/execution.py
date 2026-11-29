@@ -6,6 +6,7 @@ Pipeline execution and rerun API route handlers for cernodata HTTP server.
 
 from __future__ import annotations
 
+import os
 from collections import Counter
 from datetime import datetime
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
@@ -13,6 +14,7 @@ from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Sequence
 from src.dom import DocumentDOM
 from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 from src.pipeline.planner.models import DocumentPlan, PlannerCriteria
+from src.pipeline.server.preset_cache import is_cached_dom_valid_for_pdf
 from src.pipeline.server.routes.base import BaseApiRoutesMixin, logger
 from src.quality.layers import normalize_layers
 
@@ -39,6 +41,11 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         _ = payload
         return None
 
+    def _resolve_run_output_dir(self) -> str:
+        """Resolves the canonical output directory relative to the active session repo_root."""
+        repo_root = getattr(self.session, "repo_root", None)
+        return os.path.join(repo_root, RUN_OUTPUT_DIR) if repo_root else RUN_OUTPUT_DIR
+
     def _try_serve_cached_preset(
         self,
         pdf_path: str,
@@ -50,6 +57,9 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         """Checks session preset cache and sends a 200 JSON response if a cached result meets threshold and layers."""
         cached = self.session.get_cached_preset_result(pdf_path, preset, language)
         if cached is None:
+            return False
+        if not is_cached_dom_valid_for_pdf(cached.get("dom"), pdf_path):
+            logger.info("Cached result for preset '%s' has mismatched or invalid DOM page count; continuing.", preset)
             return False
         dec = cached.get("decision", {})
         raw_score = dec.get("overall_confidence")
@@ -113,6 +123,8 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         from src.pipeline.server.run_mappings import record_run_mapping
 
         session = self.session
+        session.output_dir = RUN_OUTPUT_DIR
+        session.active_step = None
         session.update_result_state(res, pdf_path=pdf_path, language=language)
         dec = res.get("decision", {})
         chosen_preset = str(dec.get("chosen_preset") or default_preset)
@@ -299,6 +311,8 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             if isinstance(direct_verif_layers, (list, tuple))
             else None
         )
+        if plan_obj is not None and resolved_run_layers is not None:
+            plan_obj.verification_layers = list(resolved_run_layers)
         effective_layers = (
             plan_obj.verification_layers
             if (plan_obj is not None and resolved_run_layers is None)
@@ -334,6 +348,8 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 dom_obj = DocumentDOM.from_dict(raw_dom)
             else:
                 return None
+            if not is_cached_dom_valid_for_pdf(dom_obj, pdf_path):
+                return None
             t_cache = datetime.now().strftime("%H:%M:%S")
             session.add_log(
                 f"[{t_cache}] [CACHE] Reusing deterministic DOM for preset '{target_preset}' "
@@ -352,7 +368,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 preset=preset,
                 align_skew=align_skew,
                 visualize=visualize,
-                output_dir=RUN_OUTPUT_DIR,
+                output_dir=self._resolve_run_output_dir(),
                 plan=plan_obj,
                 verification_layers=resolved_run_layers,
                 progress_callback=on_progress,
@@ -408,7 +424,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 preset=preset,
                 align_skew=True,
                 visualize=True,
-                output_dir=RUN_OUTPUT_DIR,
+                output_dir=self._resolve_run_output_dir(),
                 verification_layers=rerun_layers,
                 progress_callback=on_progress,
             )
