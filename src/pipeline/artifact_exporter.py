@@ -141,7 +141,9 @@ def export_pipeline_artifacts(
     save_json(os.path.join(output_dir, "decision_tree.json"), decision)
 
     # Materialize verification result artifact
-    raw_layers = decision.get("selected_layers") or (plan.get("verification_layers") if plan else None)
+    raw_layers = decision.get("selected_layers")
+    if raw_layers is None and plan is not None:
+        raw_layers = plan.get("verification_layers")
     active_layers = [str(x) for x in raw_layers] if raw_layers is not None else normalize_layers(None)
 
     verif_res = MaterializedVerificationResult.from_decision(

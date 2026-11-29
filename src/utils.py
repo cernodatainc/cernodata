@@ -8,7 +8,7 @@ import hashlib
 import json
 import os
 import socket
-from typing import Any, Optional, Union
+from typing import Any, Dict, Optional, Union
 
 __all__ = [
     "mkdirs",
@@ -17,6 +17,7 @@ __all__ = [
     "resolve_and_validate_pdf_path",
     "generate_document_id",
     "safe_load_json",
+    "safe_load_json_dict",
     "save_json",
 ]
 
@@ -31,6 +32,12 @@ def safe_load_json(file_path: Union[str, os.PathLike[str]], default: Any = None)
             return json.load(f)
     except (json.JSONDecodeError, OSError, UnicodeDecodeError):
         return default
+
+
+def safe_load_json_dict(file_path: Union[str, os.PathLike[str]]) -> Dict[str, Any]:
+    """Safely reads a JSON object from file_path, returning {} if missing or not a dict."""
+    data = safe_load_json(file_path)
+    return data if isinstance(data, dict) else {}
 
 
 def save_json(
