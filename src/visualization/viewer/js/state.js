@@ -586,6 +586,9 @@ function hydrateViewer(data, pageNum = null) {
     if (window.runDiffManager && typeof window.runDiffManager.clear === 'function') {
         window.runDiffManager.clear();
     }
+    if (typeof clearPendingDomEdits === 'function') {
+        clearPendingDomEdits();
+    }
 
     if (typeof saveCurrentPresetToClientCache === 'function') {
         saveCurrentPresetToClientCache();

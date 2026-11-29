@@ -84,6 +84,9 @@ class RunDiffManager {
         }
         this.cursor = this.diffList.length;
         this.updateButtons();
+        if (typeof markDomEdited === 'function') {
+            markDomEdited(normalized.action);
+        }
         return normalized;
     }
 

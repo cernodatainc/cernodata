@@ -204,6 +204,18 @@ function renderRuleTolerancesDrawer(forceRebuild = false) {
         return;
     }
 
+    const activeRunLayers = (typeof getActiveViewerVerificationLayers === 'function')
+        ? getActiveViewerVerificationLayers()
+        : ['symbols', 'diacritics', 'structure', 'tables', 'geometry'];
+    const activeTestsHtml = activeRunLayers.length > 0
+        ? activeRunLayers.map(lyr => {
+            const shortName = (typeof VIEWER_LAYER_META !== 'undefined' && VIEWER_LAYER_META[lyr])
+                ? VIEWER_LAYER_META[lyr].short_name
+                : lyr;
+            return `<span class="tolerance-test-pill">${escapeHtml(shortName)}</span>`;
+        }).join('')
+        : '<span class="tolerance-test-pill">None</span>';
+
     drawer.innerHTML = `
         <div class="tolerances-drawer-header">
             <span class="tolerances-drawer-title">Rule Tolerances & Real-Time Scoring</span>
@@ -239,12 +251,10 @@ function renderRuleTolerancesDrawer(forceRebuild = false) {
                 <span>Ignore non-critical WARNING severity rules</span>
             </label>
             <div class="tolerance-layers">
-                <div class="tolerance-layers-title">Active Rule Layers</div>
-                <div class="tolerance-layers-list">
-                    <label><input type="checkbox" ${ruleTolerancesState.layers.symbols ? 'checked' : ''} onchange="toggleRuleToleranceLayer('symbols', this.checked)" /> L1 Symbols</label>
-                    <label><input type="checkbox" ${ruleTolerancesState.layers.language ? 'checked' : ''} onchange="toggleRuleToleranceLayer('language', this.checked)" /> L2 Language</label>
-                    <label><input type="checkbox" ${ruleTolerancesState.layers.tables ? 'checked' : ''} onchange="toggleRuleToleranceLayer('tables', this.checked)" /> L3 Tables</label>
-                    <label><input type="checkbox" ${ruleTolerancesState.layers.reading_order ? 'checked' : ''} onchange="toggleRuleToleranceLayer('reading_order', this.checked)" /> L4 Layout</label>
+                <div class="tolerance-layers-title">Active Evaluation Tests (Configured in Planner / Run Explorer)</div>
+                <div class="tolerance-active-tests-list">${activeTestsHtml}</div>
+                <div class="tolerance-tests-actions">
+                    <button type="button" class="action-btn action-btn-decollide-sm" onclick="rerunTestsAfterDomEdit()">Re-run active tests</button>
                 </div>
             </div>
         </div>
