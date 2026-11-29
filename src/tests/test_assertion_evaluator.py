@@ -110,6 +110,12 @@ class RegexRuleTests(unittest.TestCase):
         rule = RegexAssertion(pattern=r"secret", node_type=DOMNodeType.PARAGRAPH, must_match=False)
         self.assertEqual(_evaluate(dom, regex_rules=[rule]), [])
 
+    def test_table_grid_falls_back_to_table_rows_when_raw_text_empty(self) -> None:
+        table_node = _node("t1", "table_grid", "")
+        table_node.content["rows"] = [["Param", "Typ"], ["Supply", "3.3 V"]]
+        rule = RegexAssertion(pattern=r"3\.3 V", node_type=DOMNodeType.TABLE_GRID, min_matches=1)
+        self.assertEqual(_evaluate(_dom(table_node), regex_rules=[rule]), [])
+
 
 class NodeCountTests(unittest.TestCase):
     def test_count_met(self) -> None:
