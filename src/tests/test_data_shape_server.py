@@ -61,6 +61,8 @@ class TestDataShapeServer(unittest.TestCase):
         self.assertIn("securityGrid", content)
         self.assertIn("presetsList", content)
         self.assertIn("overrideSelect", content)
+        self.assertIn("verificationTestsGrid", content)
+        self.assertIn("planTestsSummary", content)
         self.assertIn("submitBtn", content)
         self.assertIn("/api/submit_plan", content)
 

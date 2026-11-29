@@ -19,8 +19,10 @@ from src.pipeline.planner import DocumentPlan, PlannerCriteria, PresetPlanner
 from src.quality.layers import (
     ALL_VERIFICATION_LAYERS,
     DEFAULT_VERIFICATION_LAYERS,
+    LAYER_METADATA,
     ActiveVerificationLayers,
     VerificationLayer,
+    get_layers_for_dom_edits,
     normalize_layer_name,
     normalize_layers,
 )
@@ -350,6 +352,24 @@ class TestVerificationLayers(unittest.TestCase):
             self.assertEqual(result["selected_layers"], ["symbols"])
             self.assertEqual(result["total_violations"], 0)
             self.assertEqual(result["overall_confidence"], 1.0)
+            self.assertIn("decision", body)
+            self.assertIn("violations", body)
+            self.assertIn("affected_layers", body)
+            self.assertIn("file_run_mappings", body)
+
+    def test_layer_metadata_and_dom_edit_triggers(self) -> None:
+        """Verifies LAYER_METADATA fields and get_layers_for_dom_edits filtering."""
+        for layer_id in ALL_VERIFICATION_LAYERS:
+            meta = LAYER_METADATA[layer_id]
+            self.assertIn("short_name", meta)
+            self.assertTrue(meta["rerun_on_dom_edit"])
+            self.assertIsInstance(meta["dom_edit_triggers"], list)
+
+        self.assertEqual(get_layers_for_dom_edits(["text_edit"]), ["symbols", "diacritics", "structure"])
+        self.assertEqual(get_layers_for_dom_edits(["bbox_edit"]), ["geometry"])
+        self.assertEqual(get_layers_for_dom_edits(["table_edit"]), ["tables"])
+        self.assertEqual(get_layers_for_dom_edits(["type_change"]), ["structure", "tables"])
+        self.assertEqual(get_layers_for_dom_edits(None, ["symbols", "tables"]), ["symbols", "tables"])
 
 
 if __name__ == "__main__":
