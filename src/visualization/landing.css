@@ -1126,7 +1126,7 @@ body.viewer-open-fullscreen {
     white-space: nowrap;
 }
 
-.action-cell .btn + .btn {
+.action-cell .btn+.btn {
     margin-left: 4px;
 }
 
