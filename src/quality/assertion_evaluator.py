@@ -23,7 +23,13 @@ _LAYER = VerificationLayer.STRUCTURE.value
 
 
 def _text(node: DOMNode) -> str:
-    return str(node.content.get("raw_text") or "").strip()
+    raw = str(node.content.get("raw_text") or "").strip()
+    if raw or node.table_rows is None:
+        return raw
+    row_lines = []
+    for row in node.table_rows:
+        row_lines.append(" ".join(str(cell) for cell in row))
+    return "\n".join(row_lines).strip()
 
 
 def _document_violation(

@@ -41,20 +41,14 @@ class PresetCache:
             language: Optional language hint code.
 
         Returns:
-            List of hierarchical lookup keys ordered from most to least specific.
+            Single-element key list. A result cached under one language is never served for another.
         """
         doc_base = os.path.basename(pdf_path).strip().lower() if pdf_path else ""
         preset_clean = preset.strip().lower() if preset else ""
         if not preset_clean:
             return []
-        keys: List[str] = []
-        if doc_base:
-            keys.append(f"{doc_base}:{preset_clean}")
-            if language:
-                keys.insert(0, f"{doc_base}:{preset_clean}:{language.strip().lower()}")
-        else:
-            keys.append(preset_clean)
-        return keys
+        key = f"{doc_base}:{preset_clean}" if doc_base else preset_clean
+        return [f"{key}:{language.strip().lower()}"] if language else [key]
 
     def get(self, pdf_path: str, preset: str, language: Optional[str] = None) -> Optional[Dict[str, Any]]:
         """
@@ -177,6 +171,13 @@ class PresetCache:
                         else ""
                     )
                     if (art_preset and art_preset != preset_clean) or (dec_preset and dec_preset != preset_clean):
+                        continue
+                    run_language = (
+                        str(artifacts.decision.get("language") or "").strip().lower()
+                        if isinstance(artifacts.decision, dict)
+                        else ""
+                    )
+                    if language and run_language and run_language != language.strip().lower():
                         continue
                     if artifacts.dom and artifacts.decision:
                         res: Dict[str, Any] = {

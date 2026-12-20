@@ -84,7 +84,8 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
 
             # Keep server-side preset cache synchronized with saved DOM
             if self.session.current_result:
-                pdf_path = self.session.pdf_path or str(dom_data.get("source_filename") or "")
+                # Key by the saved DOM's own document so a stale viewer cannot overwrite another document's cache
+                pdf_path = str(dom_data.get("source_filename") or self.session.pdf_path or "")
                 curr_dec = self.session.current_result.get("decision")
                 chosen_preset = str(
                     ((decision_data.get("chosen_preset") or decision_data.get("preset_id") or "") if decision_data else "")

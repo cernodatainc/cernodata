@@ -7,13 +7,16 @@ Pipeline execution and rerun API route handlers for cernodata HTTP server.
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
 from pydantic import ValidationError
 
 from src.dom import DocumentDOM
 from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 from src.pipeline.planner.models import DocumentPlan, PlannerCriteria
+from src.pipeline.server.router import api_router
 from src.pipeline.server.routes.base import BaseApiRoutesMixin, logger
+from src.quality.test_suite_check import list_templates, run_test_suite_check
 from src.schemas.requests import RemoveRunRequest, RerunPipelineRequest, RunPipelineRequest
 
 if TYPE_CHECKING:
@@ -22,15 +25,36 @@ if TYPE_CHECKING:
 RUN_OUTPUT_DIR = "output"
 
 
+def document_run_dir(pdf_path: str) -> str:
+    """Per-document run directory, so runs of different documents never overwrite each other."""
+    return f"{RUN_OUTPUT_DIR}/{Path(pdf_path).stem}"
+
+
 class ExecutionRoutesMixin(BaseApiRoutesMixin):
     """Mixin handling live document pipeline execution and rerun endpoints."""
 
     def _run_visual_test_suite_check(self, payload: Dict[str, Any]) -> List[Dict[str, Any]]:
-        """No-op hook for evaluating expectations and Q&A questions configured in the Web Hub UI."""
-        # TODO(TASK-107): Evaluate expected section headers, table checks, and plain-English retrieval
-        # questions submitted from the Web Hub 'Define Output Expectations & Test Questions' UI card.
-        _ = payload
-        return []
+        """Evaluates Web Hub output expectations and test questions against the session's parsed document."""
+        raw_dom = (self.session.current_result or {}).get("dom")
+        if not raw_dom:
+            raise ValueError("No parsed document in session; run the pipeline first.")
+        dom = raw_dom if isinstance(raw_dom, DocumentDOM) else DocumentDOM.from_dict(raw_dom)
+        return run_test_suite_check(dom, payload)
+
+    @api_router.get("/api/test_templates")
+    def _handle_get_test_templates(self, query_params: Dict[str, List[str]]) -> None:
+        """Lists the domain assertion templates (TASK-108) for the Web Hub dropdown."""
+        self.send_ok({"templates": list_templates()})
+
+    @api_router.post("/api/test_suite_check")
+    def _handle_post_test_suite_check(self, payload: Dict[str, Any]) -> None:
+        """Returns pass/fail for every output expectation and test question in payload."""
+        try:
+            results = self._run_visual_test_suite_check(payload)
+        except (ValueError, KeyError, TypeError) as e:
+            self.send_bad_request(str(e))
+            return
+        self.send_ok({"document": Path(self.session.pdf_path or "").name, "results": results})
 
     def _run_fast_layout_preview(self, payload: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """No-op hook for instant bounding-box layout preview in the Web Hub and Viewer UI."""
@@ -62,6 +86,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             )
             return False
         logger.info("Reusing existing result for preset '%s' (PDF: %s, Lang: %s)", preset, pdf_path, language)
+        self.session.output_dir = document_run_dir(pdf_path)
         self.session.update_result_state(cached, pdf_path=pdf_path, language=language)
         raw_status = dec.get("status")
         status = str(raw_status) if raw_status is not None else "UNKNOWN"
@@ -98,8 +123,9 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         from src.pipeline.server.run_mappings import record_run_mapping
 
         session = self.session
+        out_dir = document_run_dir(pdf_path)
         with session._lock:
-            session.output_dir = RUN_OUTPUT_DIR
+            session.output_dir = out_dir
             session.active_step = None
         session.update_result_state(res, pdf_path=pdf_path, language=language)
         dec = res["decision"]
@@ -108,7 +134,6 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         status = str(dec["status"])
         viols_count = len(res["violations"])
         t_end = datetime.now().strftime("%H:%M:%S")
-        out_dir = RUN_OUTPUT_DIR
 
         record_run_mapping(
             document_path=pdf_path,
@@ -315,7 +340,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 preset=preset,
                 align_skew=align_skew,
                 visualize=visualize,
-                output_dir=RUN_OUTPUT_DIR,
+                output_dir=document_run_dir(pdf_path),
                 plan=plan_obj,
                 verification_layers=resolved_run_layers,
                 progress_callback=on_progress,
@@ -371,7 +396,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
                 preset=preset,
                 align_skew=True,
                 visualize=True,
-                output_dir=RUN_OUTPUT_DIR,
+                output_dir=document_run_dir(pdf_path),
                 progress_callback=on_progress,
             )
             return self._finalize_pipeline_run(res, pdf_path, language, preset, "Rerun")

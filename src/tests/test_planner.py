@@ -344,6 +344,7 @@ class TestPlanner(unittest.TestCase):
         self.assertIsNone(cache.get("src/e2e/Document 8.pdf", "docling_fast", "pl"))
         self.assertIsNone(cache.get("src/e2e/Dokument 5.pdf", "docling_deep", "pl"))
         self.assertIsNotNone(cache.get("src/e2e/Dokument 5.pdf", "docling_fast", "pl"))
+        self.assertIsNone(cache.get("src/e2e/Dokument 5.pdf", "docling_fast", "en"))
 
         mock_dom = make_test_dom(
             "Sprawozdanie finansowe za rok obrotowy 2024.",
@@ -379,6 +380,12 @@ class TestPlanner(unittest.TestCase):
                 logs_joined = "\n".join(srv.session_context.get_progress()["logs"])
                 self.assertIn("Preset: docling_deep", logs_joined)
                 self.assertNotIn("Preset: docling_fast", logs_joined)
+
+    def test_ingestion_config_test_suite_path_round_trip(self):
+        cfg = IngestionConfig.from_dict({"test_suite_path": "suites/invoice.json"})
+        self.assertEqual(cfg.test_suite_path, "suites/invoice.json")
+        self.assertEqual(cfg.to_dict()["test_suite_path"], "suites/invoice.json")
+        self.assertIsNone(IngestionConfig.from_dict({}).test_suite_path)
 
 
 if __name__ == "__main__":
