@@ -19,7 +19,7 @@ function resetSubmitPlanButton() {
  * Validates wizard questionnaire answers and submits the compiled DocumentPlan to the backend.
  */
 async function submitPlan() {
-    const docPathEl = document.getElementById("docPath") || document.getElementById("inpPdfPath");
+    const docPathEl = document.getElementById("docPath");
     const docPath = docPathEl ? docPathEl.value.trim() : "";
     const inpLang = document.getElementById("inpLanguage");
     const enableHint = document.getElementById("enableLangHint") ? document.getElementById("enableLangHint").checked : true;
@@ -95,8 +95,6 @@ async function submitPlan() {
                 showBanner(`[INFO] Run already completed for '${targetDocName}' with preset '${chosenPreset}' (Confidence: ${confStr}). Reusing existing result without rerun.`, "success");
                 resetSubmitPlanButton();
 
-                const inpPdf = document.getElementById("inpPdfPath");
-                if (inpPdf) inpPdf.value = docPath;
                 const inpPreset = document.getElementById("inpPreset");
                 if (inpPreset) inpPreset.value = chosenPreset;
 
@@ -115,10 +113,6 @@ async function submitPlan() {
                 showBanner("[SUCCESS] Data shape plan configured successfully. Starting pipeline execution...", "success");
             }
             if (typeof triggerRunPipeline === "function") {
-                const inpPdf = document.getElementById("inpPdfPath");
-                if (inpPdf && docPath) {
-                    inpPdf.value = docPath;
-                }
                 const inpThresh = document.getElementById("inpThreshold");
                 if (inpThresh && threshold) {
                     inpThresh.value = threshold;

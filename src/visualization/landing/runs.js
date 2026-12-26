@@ -133,8 +133,6 @@ async function choosePreviousRun(outputDir, targetPage = 1, shouldReloadViewer =
 
         // 1. Update Input Selection Tab
         if (run.document_path) {
-            const inpDoc = document.getElementById('inpPdfPath');
-            if (inpDoc) inpDoc.value = run.document_path;
             const docPathEl = document.getElementById('docPath');
             if (docPathEl) docPathEl.value = run.document_path;
         }

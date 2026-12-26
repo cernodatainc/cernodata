@@ -126,7 +126,7 @@ function renderExplorerUI() {
 
     const docBreadcrumb = document.getElementById('explorerActiveDocText');
     const runBreadcrumb = document.getElementById('explorerActiveRunText');
-    const hiddenDocInput = document.getElementById('inpPdfPath');
+    const docPathInput = document.getElementById('docPath');
     const docCountBadge = document.getElementById('explorerDocCount');
 
     if (currentExplorerScope === 'directory') {
@@ -140,7 +140,7 @@ function renderExplorerUI() {
         if (runBreadcrumb) runBreadcrumb.textContent = currentExplorerRun ? `[RUN] ${currentExplorerRun}` : '(select run)';
     }
 
-    if (hiddenDocInput && currentExplorerDoc) hiddenDocInput.value = currentExplorerDoc;
+    if (docPathInput && currentExplorerDoc) docPathInput.value = currentExplorerDoc;
     if (docCountBadge) docCountBadge.textContent = `${data.total_documents} files · ${data.total_runs} runs`;
 
     renderExplorerTree();
@@ -281,9 +281,11 @@ function selectExplorerFolder(folder) {
 function selectExplorerDoc(docPath) {
     currentExplorerScope = 'file';
     currentExplorerDoc = docPath;
-    const inp = document.getElementById('inpPdfPath');
-    if (inp) inp.value = docPath;
     if (typeof selectDocPath === 'function') selectDocPath(docPath);
+    else {
+        const docEl = document.getElementById('docPath');
+        if (docEl) docEl.value = docPath;
+    }
 
     const allMappings = (window.explorerData && window.explorerData.all_mappings) || [];
     const docEntry = allMappings.find(m => m.file_path === docPath);
@@ -318,8 +320,8 @@ async function selectExplorerRun(runId, outputDir, docPath) {
         const allMappings = (window.explorerData && window.explorerData.all_mappings) || [];
         const docEntry = allMappings.find(m => m.file_path === docPath);
         if (docEntry) currentExplorerFolder = docEntry.file_set;
-        const inp = document.getElementById('inpPdfPath');
-        if (inp) inp.value = docPath;
+        const docEl = document.getElementById('docPath');
+        if (docEl) docEl.value = docPath;
     }
     renderExplorerUI();
     if (window.activeParsingRun && runId === window.activeParsingRun.run_id) {

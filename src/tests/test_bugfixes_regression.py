@@ -381,5 +381,28 @@ class TestBugfixesRegression(unittest.TestCase):
         self.assertFalse(node.is_incorrect_text)
 
 
+class TestLandingDocPathUnification(unittest.TestCase):
+    """Verify landing and data-shape UI use a single #docPath element without default_doc seeding."""
+
+    def test_landing_uses_single_doc_path_without_default_seeding(self) -> None:
+        from src.tests.conftest import http_get, running_test_server
+
+        with running_test_server(default_doc="src/e2e/Document 8.pdf") as (_, base_url):
+            status, landing_html, _ = http_get(f"{base_url}/")
+            self.assertEqual(status, 200)
+            self.assertIn('id="docPath"', landing_html)
+            self.assertNotIn("inpPdfPath", landing_html)
+            self.assertNotIn('id="explorerActiveDocText">src/e2e/Document 8.pdf', landing_html)
+
+            status_l, landing_js, _ = http_get(f"{base_url}/landing.js")
+            self.assertEqual(status_l, 200)
+            self.assertNotIn("inpPdfPath", landing_js)
+
+            status_d, data_shape_js, _ = http_get(f"{base_url}/data_shape_config.js")
+            self.assertEqual(status_d, 200)
+            self.assertNotIn("inpPdfPath", data_shape_js)
+            self.assertNotIn("cfg.default_doc", data_shape_js)
+
+
 if __name__ == "__main__":
     unittest.main()

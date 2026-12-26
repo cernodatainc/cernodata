@@ -16,17 +16,6 @@ window.addEventListener('DOMContentLoaded', () => {
     if (typeof updateNextStepHints === 'function') updateNextStepHints();
     if (typeof initCustomPresetBuilderModal === 'function') initCustomPresetBuilderModal();
 
-    const inpPdf = document.getElementById('inpPdfPath');
-    const docPathInput = document.getElementById('docPath');
-    if (inpPdf && docPathInput) {
-        inpPdf.addEventListener('input', () => {
-            docPathInput.value = inpPdf.value;
-        });
-        docPathInput.addEventListener('input', () => {
-            inpPdf.value = docPathInput.value;
-        });
-    }
-
     const frame = document.getElementById('viewerFrame');
     if (frame) {
         function hideViewerHeader() {

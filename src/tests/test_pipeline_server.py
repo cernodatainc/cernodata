@@ -497,4 +497,3 @@ class TestPipelineServer(EphemeralServerTestCase):
         doc_names_after = [d["file_name"] for d in disc_data["file_run_mappings"]["all_mappings"]]
         self.assertIn("test_forget_server.pdf", doc_names_after)
 
-
