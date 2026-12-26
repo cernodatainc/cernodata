@@ -75,8 +75,6 @@ async function loadSelectedPreviousRunIntoWizard() {
         if (run.document_path) {
             const docEl = document.getElementById("docPath");
             if (docEl) docEl.value = run.document_path;
-            const inpPdf = document.getElementById("inpPdfPath");
-            if (inpPdf) inpPdf.value = run.document_path;
         }
         if (decision.language) {
             const langCheck = document.getElementById("enableLangHint");

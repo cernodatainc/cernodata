@@ -7,9 +7,20 @@ for targeted section Optical Character Recognition (OCR).
 
 from __future__ import annotations
 
-from typing import List, Optional, Sequence, Tuple, TypedDict, Union
+from typing import Any, List, Optional, Protocol, Sequence, Tuple, TypedDict, Union, runtime_checkable
+
+import numpy as np
 
 from src.dom.bounding_box import BoundingBox
+
+
+@runtime_checkable
+class RapidOCROutput(Protocol):
+    """Protocol for structured RapidOCR output objects exposing txts, scores, and boxes."""
+
+    txts: Optional[Sequence[Any]]
+    scores: Optional[Sequence[Any]]
+    boxes: Optional[Any]
 
 
 class OCRLine(TypedDict, total=False):
@@ -113,7 +124,15 @@ def normalize_bbox_coords(
             float(bbox.get("y1", 0.0)),
         )
 
-    if isinstance(bbox, (list, tuple)) and len(bbox) >= 4:
-        return float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    if isinstance(bbox, np.ndarray):
+        bbox = bbox.tolist()
+
+    if isinstance(bbox, Sequence) and not isinstance(bbox, (str, bytes, bytearray)) and len(bbox) >= 4:
+        first = bbox[0]
+        if isinstance(first, Sequence) and not isinstance(first, (str, bytes, bytearray)):
+            xs = [float(p[0]) for p in bbox]  # type: ignore[index]
+            ys = [float(p[1]) for p in bbox]  # type: ignore[index]
+            return min(xs), min(ys), max(xs), max(ys)
+        return float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])  # type: ignore[arg-type]
 
     raise TypeError(f"Unsupported bounding box coordinate specification: {type(bbox)}")

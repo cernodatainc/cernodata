@@ -178,8 +178,6 @@ async function startSelectedPresetFromExplorer(docPath) {
     const sel = document.getElementById('explorerPresetSelect');
     const chosenPreset = sel ? sel.value : 'docling_fast';
 
-    const inp = document.getElementById('inpPdfPath');
-    if (inp) inp.value = docPath;
     const docPathEl = document.getElementById('docPath');
     if (docPathEl) docPathEl.value = docPath;
     const presetEl = document.getElementById('inpPreset');

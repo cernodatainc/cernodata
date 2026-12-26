@@ -25,13 +25,7 @@ function switchNavTab(tabName) {
     if (btn) btn.classList.add('active');
     if (sec) sec.classList.add('active');
 
-    if (tabName === 'plan') {
-        const inp = document.getElementById('inpPdfPath');
-        const doc = document.getElementById('docPath');
-        if (inp && doc && inp.value && !doc.value) {
-            doc.value = inp.value;
-        }
-    } else if (tabName === 'results') {
+    if (tabName === 'results') {
         if (typeof refreshResultsData === 'function') refreshResultsData();
         const frame = document.getElementById('viewerFrame');
         if (frame && (!frame.src || frame.src === 'about:blank' || frame.src.endsWith('/'))) {
@@ -67,11 +61,6 @@ function switchPlanningSubtab(mode) {
     }
 
     if (!isSimple) {
-        const inp = document.getElementById('inpPdfPath');
-        const doc = document.getElementById('docPath');
-        if (inp && doc && inp.value && !doc.value) {
-            doc.value = inp.value;
-        }
         if (typeof recalculate === 'function') {
             recalculate();
         }
@@ -112,7 +101,7 @@ window.addEventListener('keydown', (e) => {
  * @param {string} path - Selected document filesystem path.
  */
 function selectDocPath(path) {
-    const input = document.getElementById('inpPdfPath');
+    const input = document.getElementById('docPath');
     if (input) input.value = path;
 }
 

@@ -9,7 +9,6 @@ PDF crops, and extensible custom OCR engine backends.
 from __future__ import annotations
 
 import base64
-import inspect
 import io
 import json
 import logging
@@ -18,6 +17,7 @@ import subprocess
 import tempfile
 import urllib.error
 import urllib.request
+from types import FunctionType
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
@@ -26,9 +26,17 @@ from PIL import Image
 logger = logging.getLogger("cernodata.parsers.section_ocr")
 
 from src.dom.bounding_box import BoundingBox
+from src.dom.node import DOMNode
 from src.parsers.ocr_flags import OCRCustomFlags, parse_ocr_custom_flags, preprocess_ocr_image
 from src.parsers.ocr_imaging import crop_pdf_region, normalize_to_pil
-from src.parsers.ocr_models import OCRLine, OCRResult, create_ocr_result, normalize_bbox_coords
+from src.parsers.ocr_models import (
+    OCRLine,
+    OCRResult,
+    RapidOCROutput,
+    create_ocr_result,
+    normalize_bbox_coords,
+)
+from src.schemas.custom_preset import ParameterWiggleSpec
 
 HAS_RAPIDOCR = False
 try:
@@ -78,7 +86,18 @@ class SectionOCRParser:
         """Creates Tesseract OCR engine wrapper if pytesseract is installed."""
         try:
             import pytesseract
-            lang_code = language or self.language or "eng"
+            lang_map = {
+                "en": "eng",
+                "pl": "pol",
+                "de": "deu",
+                "fr": "fra",
+                "es": "spa",
+                "auto": "eng",
+                "none": "eng",
+                "": "eng",
+            }
+            raw_lang = (language or self.language or "eng").strip().lower()
+            lang_code = lang_map.get(raw_lang, raw_lang)
             tess_config = custom_flags["tesseract_config"] if custom_flags else ""
             if tess_config:
                 return lambda arr: pytesseract.image_to_string(arr, lang=lang_code, config=tess_config)
@@ -91,9 +110,9 @@ class SectionOCRParser:
         """Creates EasyOCR engine wrapper if easyocr is installed."""
         try:
             import easyocr
-            target_lang = (language or self.language or "en").strip().lower()
-            langs = [target_lang] if target_lang else ["en"]
-            reader = easyocr.Reader(langs)
+            raw_lang = (language or self.language or "en").strip().lower()
+            target_lang = "en" if raw_lang in ("auto", "none", "") else raw_lang
+            reader = easyocr.Reader([target_lang])
             return lambda arr: reader.readtext(arr)
         except Exception as ex:
             logger.debug("EasyOCR engine initialization unavailable: %s", ex)
@@ -105,18 +124,25 @@ class SectionOCRParser:
         timeout_sec: int = 120,
         output_format: str = "text",
         language: Optional[str] = None,
+        wiggle_parameters: Sequence[ParameterWiggleSpec] = (),
     ) -> Callable[[Any], str]:
         """Creates a section OCR engine callable backed by an external CLI subprocess."""
         cmd_tpl = [str(tok) for tok in command_template]
         target_lang = (language or self.language or "en").strip() or "en"
+        wiggle_defaults = {
+            f"{{{wp.name}}}": str(wp.default_value)
+            for wp in wiggle_parameters
+            if wp.default_value is not None
+        }
 
         def _cli_engine(image_input: Any) -> str:
-            pil_img = image_input if isinstance(image_input, Image.Image) else Image.fromarray(image_input)
+            pil_img = normalize_to_pil(image_input)
             with tempfile.TemporaryDirectory(prefix="cernodata_sec_cli_") as tmp_dir:
                 in_path = os.path.join(tmp_dir, "section.png")
                 out_path = os.path.join(tmp_dir, "section_out.txt")
                 pil_img.save(in_path, format="PNG")
                 replacements = {
+                    **wiggle_defaults,
                     "{input_path}": in_path,
                     "{output_path}": out_path,
                     "{page_index}": "1",
@@ -173,7 +199,7 @@ class SectionOCRParser:
         target_lang = (language or self.language or "en").strip() or "en"
 
         def _http_engine(image_input: Any) -> Dict[str, Any]:
-            pil_img = image_input if isinstance(image_input, Image.Image) else Image.fromarray(image_input)
+            pil_img = normalize_to_pil(image_input)
             buf = io.BytesIO()
             pil_img.save(buf, format="PNG")
             img_b64 = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -218,18 +244,8 @@ class SectionOCRParser:
         return _http_engine
 
     def _resolve_engine_entry(self, entry: Any) -> Any:
-        if callable(entry):
-            try:
-                sig = inspect.signature(entry)
-                req = [
-                    p for p in sig.parameters.values()
-                    if p.default == inspect.Parameter.empty
-                    and p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-                ]
-                if len(req) == 0:
-                    return entry()
-            except (ValueError, TypeError) as ex:
-                logger.debug("Signature inspection skipped: %s", ex)
+        if isinstance(entry, FunctionType) and entry.__code__.co_argcount == 0:
+            return entry()
         return entry
 
     def _get_engine_by_name(
@@ -309,8 +325,10 @@ class SectionOCRParser:
             return clean, 1.0, str_lines
 
         if isinstance(result, dict) and "text" in result and "txts" not in result:
-            clean_dict_text = str(result.get("text", "")).strip()
-            dict_conf = float(result.get("confidence", 1.0))
+            raw_dict_txt = result.get("text")
+            clean_dict_text = str(raw_dict_txt if raw_dict_txt is not None else "").strip()
+            raw_dict_conf = result.get("confidence")
+            dict_conf = float(raw_dict_conf) if raw_dict_conf is not None else 1.0
             raw_dict_lines = result.get("lines")
             parsed_dict_lines: List[OCRLine] = (
                 list(raw_dict_lines)
@@ -319,20 +337,25 @@ class SectionOCRParser:
             )
             return clean_dict_text, dict_conf, parsed_dict_lines
 
-        txts = getattr(result, "txts", None)
-        scores = getattr(result, "scores", None)
-        boxes = getattr(result, "boxes", None)
-
-        if txts is None and isinstance(result, dict):
+        txts: Optional[Sequence[Any]] = None
+        scores: Optional[Sequence[Any]] = None
+        boxes: Optional[Any] = None
+        if isinstance(result, RapidOCROutput):
+            txts, scores, boxes = result.txts, result.scores, result.boxes
+        elif isinstance(result, dict):
             txts, scores, boxes = result.get("txts"), result.get("scores"), result.get("boxes")
 
         if txts is None and isinstance(result, (list, tuple)) and len(result) > 0:
             first = result[0]
             if isinstance(first, (list, tuple)):
                 is_flat_tuple_list = (
-                    len(first) >= 3
-                    and isinstance(first[1], str)
-                    and isinstance(first[2], (int, float))
+                    (len(first) >= 3 and isinstance(first[1], str))
+                    or (
+                        len(first) == 2
+                        and isinstance(first[1], (list, tuple))
+                        and len(first[1]) >= 1
+                        and isinstance(first[1][0], str)
+                    )
                 )
                 entries = result if is_flat_tuple_list else first
                 parsed_txts, parsed_scores, parsed_boxes = [], [], []
@@ -520,12 +543,11 @@ class SectionOCRParser:
         try:
             cropped_img = self.crop_section_image(pdf_path, page_number, bbox, scale=effective_scale)
         except (FileNotFoundError, ValueError, IndexError, RuntimeError) as ex:
-            err_res = create_ocr_result(success=False, error=str(ex))
-            return {eng: err_res for eng in engine_list}
+            return {eng: create_ocr_result(success=False, error=str(ex)) for eng in engine_list}
         except Exception as ex:
             logger.warning("Failed to crop PDF section: %s", ex, exc_info=True)
-            err_res = create_ocr_result(success=False, error=f"Failed to crop PDF section: {str(ex)}")
-            return {eng: err_res for eng in engine_list}
+            msg = f"Failed to crop PDF section: {str(ex)}"
+            return {eng: create_ocr_result(success=False, error=msg) for eng in engine_list}
 
         return {
             eng: self._parse_image_with_options(
@@ -536,7 +558,7 @@ class SectionOCRParser:
 
     def process_dom_node(
         self,
-        node: Any,
+        node: DOMNode,
         pdf_path: Optional[str] = None,
         image_input: Optional[Any] = None,
         engines: Optional[Sequence[str]] = None,
@@ -555,8 +577,8 @@ class SectionOCRParser:
         elif pdf_path:
             results = self.parse_section_from_pdf_multi(
                 pdf_path,
-                getattr(node, "global_page_index", 1),
-                getattr(node, "bounding_box", (0.0, 0.0, 0.0, 0.0)),
+                node.global_page_index,
+                node.bounding_box,
                 engines=engines,
                 language=language,
                 custom_flags=custom_flags,
@@ -572,18 +594,14 @@ class SectionOCRParser:
             if prompt_accept is not None:
                 is_accepted = prompt_accept(eng_name, text, conf)
             elif interactive:
-                prompt_msg = f"Accept OCR output from '{eng_name}' for node '{getattr(node, 'node_id', '')}'? [y/N]: "
+                prompt_msg = f"Accept OCR output from '{eng_name}' for node '{node.node_id}'? [y/N]: "
                 is_accepted = input(prompt_msg).strip().lower() in ("y", "yes")
 
             if is_accepted:
-                if hasattr(node, "content") and isinstance(node.content, dict):
-                    node.content["raw_text"] = text
-                if hasattr(node, "user_correction_note"):
-                    node.user_correction_note = text
-                if hasattr(node, "ocr_confidence"):
-                    node.ocr_confidence = conf
-                if hasattr(node, "is_incorrect_text"):
-                    node.is_incorrect_text = False
+                node.content["raw_text"] = text
+                node.user_correction_note = text
+                node.ocr_confidence = conf
+                node.is_incorrect_text = False
                 return {
                     "results": results,
                     "accepted": True,

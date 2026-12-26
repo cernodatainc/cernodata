@@ -156,11 +156,11 @@ def extract_table_headers_and_title(
     r0 = rows[0]
     r0_clean = [c.strip() for c in r0 if c.strip()]
     is_spanning = False
-    if r0_clean and len(set(r0_clean)) == 1 and (len(r0) == num_cols or len(r0_clean) == num_cols):
+    if num_cols > 1 and r0_clean and len(set(r0_clean)) == 1 and (len(r0) == num_cols or len(r0_clean) == num_cols):
         is_spanning = True
-    elif grid_cells and len(grid_cells) > 0 and len(grid_cells[0]) > 0:
+    elif num_cols > 1 and grid_cells and len(grid_cells) > 0 and len(grid_cells[0]) > 0:
         c0 = grid_cells[0][0]
-        if isinstance(c0, SpanningCell) and c0.col_span >= num_cols and r0_clean:
+        if isinstance(c0, SpanningCell) and int(c0.col_span or 1) >= num_cols and r0_clean:
             is_spanning = True
     if is_spanning and len(rows) > 1:
         title = r0_clean[0]
@@ -282,7 +282,7 @@ def parse_markdown_table(
         grid.append(grid_row)
 
     score = compute_table_alignment_score(raw_rows, expected_cols=max_cols, preset=preset)
-    data_sub = raw_rows[1:] if (headers and len(raw_rows) > 1) else raw_rows
+    data_sub = raw_rows[1:] if headers else raw_rows
     clean_md = generate_markdown_table(headers=headers, rows=data_sub, alignments=column_alignments)
 
     return ParsedTable(
@@ -334,47 +334,49 @@ def parse_docling_table(
     if not grid_cells:
         return ParsedTable(cell_alignment_score=0.0)
 
-    rows: List[List[str]] = []
+    raw_rows: List[List[str]] = []
     cell_confidences: List[float] = []
-    cell_records: List[Dict[str, Any]] = []
-    grid: List[List[Dict[str, Any]]] = []
-
     for r in range(num_rows):
         row_vals: List[str] = []
+        for c in range(num_cols):
+            cell_obj = grid_cells[r][c] if r < len(grid_cells) and c < len(grid_cells[r]) else None
+            if cell_obj is not None and isinstance(cell_obj, ConfidenceBearing) and cell_obj.confidence is not None:
+                try:
+                    cell_confidences.append(float(cell_obj.confidence))
+                except (ValueError, TypeError) as ex:
+                    logger.debug("Failed cell confidence extraction: %s", ex)
+            row_vals.append(_extract_cell_text(cell_obj, doc) if cell_obj is not None else "")
+        raw_rows.append(row_vals)
+
+    headers, rows, table_title = extract_table_headers_and_title(raw_rows, num_cols, grid_cells=grid_cells)
+    start_row = 1 if (table_title and len(rows) == len(raw_rows) - 1) else 0
+
+    cell_records: List[Dict[str, Any]] = []
+    grid: List[List[Dict[str, Any]]] = []
+    for out_r, r in enumerate(range(start_row, num_rows)):
         grid_row: List[Dict[str, Any]] = []
         for c in range(num_cols):
             cell_obj = grid_cells[r][c] if r < len(grid_cells) and c < len(grid_cells[r]) else None
+            text_val = raw_rows[r][c]
             if cell_obj is not None:
-                if isinstance(cell_obj, ConfidenceBearing) and cell_obj.confidence is not None:
-                    try:
-                        cell_confidences.append(float(cell_obj.confidence))
-                    except (ValueError, TypeError) as ex:
-                        logger.debug("Failed cell confidence extraction: %s", ex)
-                text_val = _extract_cell_text(cell_obj, doc)
-                is_hdr = bool(cell_obj.column_header) if isinstance(cell_obj, HeaderCell) else False
+                is_hdr = (isinstance(cell_obj, HeaderCell) and bool(cell_obj.column_header)) or (
+                    start_row == 1 and bool(headers and out_r == 0)
+                )
                 row_span = int(cell_obj.row_span) if isinstance(cell_obj, SpanningCell) else 1
                 col_span = int(cell_obj.col_span) if isinstance(cell_obj, SpanningCell) else 1
                 bbox_dict = (
-                    {
-                        "x0": float(cell_obj.bbox.l),
-                        "y0": float(cell_obj.bbox.t),
-                        "x1": float(cell_obj.bbox.r),
-                        "y1": float(cell_obj.bbox.b),
-                    }
+                    {"x0": float(cell_obj.bbox.l), "y0": float(cell_obj.bbox.t),
+                     "x1": float(cell_obj.bbox.r), "y1": float(cell_obj.bbox.b)}
                     if isinstance(cell_obj, BBoxBearing) and cell_obj.bbox is not None
                     else None
                 )
             else:
-                text_val, is_hdr, row_span, col_span, bbox_dict = "", False, 1, 1, None
-
-            c_dict = ParsedTableCell(r, c, text_val, row_span, col_span, is_hdr, bbox_dict).to_dict()
+                is_hdr = start_row == 1 and bool(headers and out_r == 0)
+                row_span, col_span, bbox_dict = 1, 1, None
+            c_dict = ParsedTableCell(out_r, c, text_val, row_span, col_span, is_hdr, bbox_dict).to_dict()
             cell_records.append(c_dict)
             grid_row.append(c_dict)
-            row_vals.append(text_val)
-        rows.append(row_vals)
         grid.append(grid_row)
-
-    headers, rows, table_title = extract_table_headers_and_title(rows, num_cols, grid_cells=grid_cells)
     num_rows = len(rows)
     columns = build_column_oriented_view(rows, num_cols)
 
@@ -386,25 +388,15 @@ def parse_docling_table(
             logger.debug("Failed export_to_markdown: %s", ex)
             md_table = ""
     if not md_table:
-        md_table = generate_markdown_table(headers=headers, rows=rows[1:] if (headers and len(rows) > 1) else rows)
+        md_table = generate_markdown_table(headers=headers, rows=rows[1:] if headers else rows)
 
+    align_sc = compute_table_alignment_score(
+        rows, expected_cols=num_cols, cell_confidences=cell_confidences or None, preset=preset
+    )
     return ParsedTable(
-        headers=headers,
-        rows=rows,
-        columns=columns,
-        num_rows=num_rows,
-        num_cols=num_cols,
-        cells=cell_records,
-        grid=grid,
-        column_alignments=["default"] * num_cols,
-        markdown_table=md_table,
-        title=table_title,
-        cell_alignment_score=compute_table_alignment_score(
-            rows,
-            expected_cols=num_cols,
-            cell_confidences=cell_confidences if cell_confidences else None,
-            preset=preset,
-        ),
+        headers=headers, rows=rows, columns=columns, num_rows=num_rows, num_cols=num_cols,
+        cells=cell_records, grid=grid, column_alignments=["default"] * num_cols,
+        markdown_table=md_table, title=table_title, cell_alignment_score=align_sc,
         is_consistent=len(set(len(r) for r in rows)) <= 1,
     )
 
@@ -437,7 +429,8 @@ def parse_table_content(
             num_cols = max((len(r) for r in rows if isinstance(r, list)), default=0)
             headers = list(table_input.get("headers") or (rows[0] if rows else []))
             columns = table_input.get("columns") or build_column_oriented_view(rows, num_cols)
-            score = float(table_input.get("cell_alignment_score") or compute_table_alignment_score(rows, preset=preset))
+            raw_sc = table_input.get("cell_alignment_score")
+            score = float(raw_sc) if raw_sc is not None else compute_table_alignment_score(rows, preset=preset)
             return {
                 **table_input,
                 "rows": rows,

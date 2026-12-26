@@ -14,6 +14,7 @@ from collections import Counter
 from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, Iterable, List, Optional, Set
 
+from src.dom.enums import DecisionStatus
 from src.pipeline.server.http_utils import REPO_ROOT
 from src.schemas import ValidatedRunArtifacts, load_validated_run_artifacts
 
@@ -65,30 +66,30 @@ class RunMetadata:
         """Constructs canonical RunMetadata directly from validated artifacts."""
         active_viols_pages = [str(v.global_page_index) for v in artifacts.active_violations]
         node_pages = [str(n.global_page_index) for n in artifacts.dom.nodes]
-        raw_conf: Optional[float] = artifacts.overall_confidence
+        raw_conf = artifacts.overall_confidence
         timestamp = artifacts.plan.created_at if artifacts.plan else ""
         status = artifacts.status
-        diff_scoring = (artifacts.diff or {}).get("scoring") or {}
+        diff_scoring = artifacts.diff.get("scoring") or {}
         if diff_scoring:
             if diff_scoring.get("current_overall_confidence") is not None:
                 raw_conf = float(diff_scoring["current_overall_confidence"])
             if diff_scoring.get("status"):
-                status = str(diff_scoring["status"])
+                status = DecisionStatus.coerce(diff_scoring["status"])
 
-        conf_val = float(raw_conf) if raw_conf is not None else 1.0
-        doc_name = artifacts.document_name or "Unknown"
-        chosen_preset = artifacts.chosen_preset or "docling_fast"
+        doc_name = artifacts.document_name
+        chosen_preset = artifacts.chosen_preset
+        preset_label = chosen_preset or "unknown"
         violations_count = len(active_viols_pages)
-        label = f"{doc_name} [{chosen_preset} | {status} {conf_val:.4f} | {violations_count} viols] ({norm_rel})"
+        label = f"{doc_name} [{preset_label} | {status.value} {raw_conf:.4f} | {violations_count} viols] ({norm_rel})"
 
         return cls(
             id=norm_rel,
             dir_path=norm_rel,
             document_name=doc_name,
-            document_path=artifacts.document_path or "",
+            document_path=artifacts.document_path,
             chosen_preset=chosen_preset,
             status=status,
-            overall_confidence=conf_val,
+            overall_confidence=raw_conf,
             violations_count=violations_count,
             timestamp=timestamp,
             has_viewer=os.path.exists(os.path.join(match, "interactive_viewer.html")),
@@ -180,31 +181,35 @@ def find_previous_runs(repo_root: Optional[str] = None) -> List[Dict[str, Any]]:
                     att_id = f"{norm_rel}:step_{att_step}"
                     is_active = (att_preset == base_run.chosen_preset)
 
-                    att_conf = att.overall_confidence
-                    if att_conf is None:
-                        att_conf = base_run.overall_confidence if is_active else 1.0
-
-                    att_status = att.status or (base_run.status if is_active else "ACCEPT")
-
-                    att_viols = att.violations_count
-                    if att_viols is None:
-                        att_viols = base_run.violations_count if is_active else 0
-
+                    att_conf = (
+                        att.overall_confidence
+                        if ("overall_confidence" in att.model_fields_set or not is_active)
+                        else base_run.overall_confidence
+                    )
+                    att_status = (
+                        att.status
+                        if ("status" in att.model_fields_set or not is_active)
+                        else base_run.status
+                    )
+                    att_viols = (
+                        att.violations_count
+                        if ("violations_count" in att.model_fields_set or not is_active)
+                        else base_run.violations_count
+                    )
                     att_page_conf = att.per_page_confidence or (base_run.per_page_confidence if is_active else {})
                     att_page_viols = base_run.per_page_violations if is_active else {}
 
-                    conf_str = f"{float(att_conf):.4f}" if att_conf is not None else "1.0000"
                     att_label = (
                         f"{base_run.document_name} [{att_preset} (Step {att_step}) | "
-                        f"{att_status} {conf_str} | {att_viols} viols] ({norm_rel})"
+                        f"{att_status} {att_conf:.4f} | {att_viols} viols] ({norm_rel})"
                     )
 
                     step_run = base_run.evolve(
                         id=att_id,
                         chosen_preset=att_preset,
                         status=att_status,
-                        overall_confidence=float(att_conf) if att_conf is not None else 1.0,
-                        violations_count=int(att_viols),
+                        overall_confidence=att_conf,
+                        violations_count=att_viols,
                         per_page_confidence=att_page_conf,
                         per_page_violations=att_page_viols,
                         label=att_label,
@@ -244,29 +249,34 @@ def build_runs_grid(runs: List[Dict[str, Any]], target_file: Optional[str] = Non
     # Determine maximum page count across all runs for this file
     max_pages = 1
     for r in file_runs:
-        max_pages = max(max_pages, int(r.get("total_pages", 1) or 1))
-        for key_map in (r.get("per_page_confidence", {}), r.get("per_page_violations", {})):
+        max_pages = max(max_pages, int(r["total_pages"]))
+        for key_map in (
+            r["per_page_confidence"],
+            r["per_page_violations"],
+            r["per_page_nodes"],
+        ):
             max_pages = _max_int_key(key_map.keys(), max_pages)
 
     pages = list(range(1, max_pages + 1))
 
     matrix_rows: List[Dict[str, Any]] = []
     for r in file_runs:
+        page_conf = r["per_page_confidence"]
+        page_viols = r["per_page_violations"]
+        page_nodes = r["per_page_nodes"]
+        status_val = str(r["status"])
+
         pages_data: Dict[str, Dict[str, Any]] = {}
         for p in pages:
             p_str = str(p)
-            page_conf = r.get("per_page_confidence", {})
             conf = page_conf.get(p_str)
-            if conf is None:
-                conf = page_conf.get(p)
-
-            viols = r.get("per_page_violations", {}).get(p_str, 0)
-            nodes = r.get("per_page_nodes", {}).get(p_str, 0)
+            viols = page_viols.get(p_str, 0)
+            nodes = page_nodes.get(p_str, 0)
 
             if conf is not None:
                 is_passed = conf >= PAGE_PASS_CONFIDENCE
             else:
-                is_passed = (r.get("status") == "ACCEPT")
+                is_passed = (status_val == DecisionStatus.ACCEPT.value)
 
             pages_data[p_str] = {
                 "page": p,
@@ -276,23 +286,14 @@ def build_runs_grid(runs: List[Dict[str, Any]], target_file: Optional[str] = Non
                 "is_passed": is_passed,
             }
 
-        run_id = str(r.get("id") or r.get("dir_path") or "output")
-        dir_path = str(r.get("dir_path") or "output")
-        preset = str(r.get("chosen_preset") or "docling_fast")
-        status_val = str(r.get("status") or "ACCEPT")
-        raw_conf = r.get("overall_confidence")
-        overall_conf = float(raw_conf) if raw_conf is not None else DEFAULT_OVERALL_CONFIDENCE
-        violations_cnt = int(r.get("violations_count") or 0)
-        timestamp_val = str(r.get("timestamp") or "")
-
         matrix_rows.append({
-            "run_id": run_id,
-            "dir_path": dir_path,
-            "preset": preset,
+            "run_id": str(r["id"]),
+            "dir_path": str(r["dir_path"]),
+            "preset": str(r["chosen_preset"]),
             "status": status_val,
-            "overall_confidence": overall_conf,
-            "violations_count": violations_cnt,
-            "timestamp": timestamp_val,
+            "overall_confidence": float(r["overall_confidence"]),
+            "violations_count": int(r["violations_count"]),
+            "timestamp": str(r["timestamp"]),
             "pages_data": pages_data,
         })
 

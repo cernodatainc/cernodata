@@ -7,14 +7,16 @@ Provides base handler interface and text-level verification implementations (Sym
 
 from __future__ import annotations
 
+import re
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional
 
 from src.dom import DOMNode, DocumentDOM
+from src.dom.enums import DOMNodeType, ViolationSeverity
 from src.quality.garbage import compute_garbage_details, compute_garbage_ratio
 from src.quality.language import compute_language_score
-from src.quality.language_config import LanguageConfig
-from src.quality.layers import LAYER_METADATA, VerificationLayer
+from src.quality.language_config import LanguageConfig, get_language_config
+from src.quality.layers import LAYER_METADATA, VerificationLayer, normalize_layer_name
 
 
 def make_node_violation(
@@ -23,7 +25,7 @@ def make_node_violation(
     v_type: str,
     rule_type: str,
     description: str,
-    severity: str = "WARNING",
+    severity: str = ViolationSeverity.WARNING.value,
     detected_snippet: str = "",
     suggestion: Optional[str] = None,
     suggested_correction: Optional[str] = None,
@@ -58,25 +60,36 @@ def is_violation_suppressed(violation: Any) -> bool:
 def get_suppressed_violation_lookup(node: DOMNode) -> Dict[str, bool]:
     """Extracts a lookup mapping keyed by violation_id, rule_type, and type to suppression status."""
     lookup: Dict[str, bool] = {}
-    for ev in getattr(node, "violations", []):
-        if isinstance(ev, dict):
-            is_supp = is_violation_suppressed(ev)
-            if ev.get("violation_id"):
-                lookup[str(ev["violation_id"])] = is_supp
-            if ev.get("rule_type"):
-                lookup[str(ev["rule_type"])] = is_supp
-            if ev.get("type"):
-                lookup[str(ev["type"])] = is_supp
+    for ev in node.violations:
+        is_supp = is_violation_suppressed(ev)
+        for field in ("violation_id", "rule_type", "type"):
+            if ev.get(field):
+                key = str(ev[field])
+                lookup[key] = lookup.get(key, False) or is_supp
     return lookup
 
 
+def apply_violation_suppression(violation: Dict[str, Any], lookup: Dict[str, bool]) -> None:
+    """Marks violation suppressed when any of its identifiers appears suppressed in lookup."""
+    if any(
+        lookup.get(str(violation.get(field) or ""))
+        for field in ("violation_id", "rule_type", "type")
+    ):
+        violation["suppressed"] = True
+
+
 def get_suppressed_violation_types(node: DOMNode) -> Dict[str, bool]:
-    """Extracts a mapping of violation types that have been marked as suppressed on a DOMNode."""
-    return {
-        str(v.get("type", "")): True
-        for v in getattr(node, "violations", [])
-        if isinstance(v, dict) and is_violation_suppressed(v)
-    }
+    """Extracts canonical violation layer keys marked as suppressed on a DOMNode."""
+    suppressed: Dict[str, bool] = {}
+    for v in node.violations:
+        if is_violation_suppressed(v):
+            raw_type = str(v.get("type", ""))
+            norm_type = normalize_layer_name(raw_type) or raw_type
+            if norm_type:
+                suppressed[norm_type] = True
+            if raw_type:
+                suppressed[raw_type] = True
+    return suppressed
 
 
 class VerificationLayerHandler(ABC):
@@ -145,11 +158,30 @@ class SymbolsLayerHandler(VerificationLayerHandler):
         return VerificationLayer.SYMBOLS.value
 
     @staticmethod
+    def _extract_verifiable_text(node: DOMNode, raw_text: str) -> str:
+        """Extracts cell text for table_grid nodes so markdown borders do not trigger noise checks."""
+        if node.type != DOMNodeType.TABLE_GRID:
+            return raw_text
+        rows = node.table_rows
+        if rows:
+            cells = [str(c).strip() for r in rows if isinstance(r, list) for c in r if str(c).strip()]
+            if cells:
+                return " ".join(cells)
+        if "|" in raw_text:
+            stripped = re.sub(r"^\s*\|[\s:\-\|]+\|\s*$", " ", raw_text, flags=re.MULTILINE)
+            return re.sub(r"\s*\|\s*", " ", stripped).strip()
+        return raw_text
+
+    @staticmethod
     def check_node_violations(
-        node: DOMNode, raw_text: str, counter: int, threshold: float = 0.05
+        node: DOMNode,
+        raw_text: str,
+        counter: int,
+        threshold: float = 0.05,
     ) -> List[Dict[str, Any]]:
         """Checks node raw text for OCR damage, punctuation soup, or corrupt characters."""
-        details = compute_garbage_details(raw_text)
+        verif_text = SymbolsLayerHandler._extract_verifiable_text(node, raw_text)
+        details = compute_garbage_details(verif_text)
         gb_ratio = details["ratio"]
         if gb_ratio <= threshold:
             return []
@@ -170,9 +202,9 @@ class SymbolsLayerHandler(VerificationLayerHandler):
             make_node_violation(
                 node=node,
                 counter=counter,
-                v_type="symbols",
+                v_type=VerificationLayer.SYMBOLS.value,
                 rule_type="garbage_character_ratio",
-                severity="HIGH",
+                severity=ViolationSeverity.HIGH.value,
                 detected_snippet=raw_text[:60],
                 description=f"High ratio of OCR noise or corrupt characters ({round(gb_ratio, 3)}){desc_detail}",
             )
@@ -205,8 +237,9 @@ class SymbolsLayerHandler(VerificationLayerHandler):
         if supp.get("symbols"):
             return 1.0
         raw_text = node.content.get("raw_text", "")
+        verif_text = self._extract_verifiable_text(node, raw_text)
         base_confidence = float(node.content.get("confidence", 1.0))
-        return max(0.0, base_confidence - (compute_garbage_ratio(raw_text) * garbage_multiplier))
+        return max(0.0, base_confidence - (compute_garbage_ratio(verif_text) * garbage_multiplier))
 
 
 class DiacriticsLayerHandler(VerificationLayerHandler):
@@ -245,7 +278,7 @@ class DiacriticsLayerHandler(VerificationLayerHandler):
             for char_val, match_snippet, suggested in items:
                 has_replacement = bool(suggested and suggested != match_snippet)
                 rewrite = (
-                    raw_text.replace(match_snippet, suggested, 1)
+                    re.sub(rf"\b{re.escape(match_snippet)}\b", suggested, raw_text, count=1)
                     if (match_snippet and has_replacement)
                     else None
                 )
@@ -255,7 +288,7 @@ class DiacriticsLayerHandler(VerificationLayerHandler):
                         counter=counter + len(violations),
                         v_type="diacritic",
                         rule_type=rule_type,
-                        severity="WARNING",
+                        severity=ViolationSeverity.WARNING.value,
                         detected_snippet=match_snippet,
                         suggestion=rewrite,
                         suggested_correction=suggested if has_replacement else "",
@@ -272,6 +305,14 @@ class DiacriticsLayerHandler(VerificationLayerHandler):
         page_configs: Optional[Dict[int, Optional[LanguageConfig]]] = None,
         fixed_config: Optional[LanguageConfig] = None,
     ) -> List[Dict[str, Any]]:
+        if page_configs is None and fixed_config is None:
+            lang = (language or "en").lower().strip()
+            if lang == "auto":
+                from src.quality.language import detect_document_languages
+                page_langs = detect_document_languages(dom)
+                page_configs = {p: get_language_config(code) for p, code in page_langs.items()}
+            else:
+                fixed_config = get_language_config(lang)
         violations: List[Dict[str, Any]] = []
         for node in dom.nodes:
             raw_text = node.content.get("raw_text", "")
@@ -289,9 +330,12 @@ class DiacriticsLayerHandler(VerificationLayerHandler):
         garbage_multiplier: float = 3.0,
     ) -> float:
         supp = suppressed_types or {}
-        effective_hit = 0.0 if supp.get("diacritic") else diacritic_hit
+        if supp.get(self.layer_id) or supp.get("diacritic"):
+            return 1.0
         raw_text = node.content.get("raw_text", "")
-        return compute_language_score(raw_text, language=language, diacritic_hit=effective_hit)
+        if config is not None:
+            return config.compute_score(raw_text, diacritic_hit=diacritic_hit)
+        return compute_language_score(raw_text, language=language, diacritic_hit=diacritic_hit)
 
     def compute_page_penalty(
         self,
@@ -301,14 +345,16 @@ class DiacriticsLayerHandler(VerificationLayerHandler):
         config: Optional[LanguageConfig] = None,
         max_penalty: float = 0.60,
     ) -> float:
-        if not config or diacritic_hit <= 0:
+        cfg = config or get_language_config((language or "en").lower().strip())
+        if not cfg or diacritic_hit <= 0:
             return 0.0
         anomalies_count = 0
         for node in nodes:
-            if not get_suppressed_violation_types(node).get("diacritic"):
+            supp = get_suppressed_violation_types(node)
+            if not (supp.get(self.layer_id) or supp.get("diacritic")):
                 raw_text = node.content.get("raw_text", "")
-                anomalies_count += len(config.find_anomalous_substitutions(raw_text))
-                anomalies_count += len(config.find_diacritic_conflicts(raw_text))
+                anomalies_count += len(cfg.find_anomalous_substitutions(raw_text))
+                anomalies_count += len(cfg.find_diacritic_conflicts(raw_text))
         return min(max_penalty, anomalies_count * diacritic_hit) if anomalies_count > 0 else 0.0
 
 
@@ -325,6 +371,7 @@ __all__ = [
     "SymbolsLayerHandler",
     "TablesLayerHandler",
     "VerificationLayerHandler",
+    "apply_violation_suppression",
     "get_suppressed_violation_lookup",
     "get_suppressed_violation_types",
     "is_violation_suppressed",

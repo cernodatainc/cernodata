@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+from pydantic import ValidationError
 
 from src.dom import DocumentDOM
 from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
@@ -16,6 +17,7 @@ from src.pipeline.planner.models import DocumentPlan, PlannerCriteria
 from src.pipeline.server.router import api_router
 from src.pipeline.server.routes.base import BaseApiRoutesMixin, logger
 from src.quality.test_suite_check import list_templates, run_test_suite_check
+from src.schemas.requests import RemoveRunRequest, RerunPipelineRequest, RunPipelineRequest
 
 if TYPE_CHECKING:
     from src.pipeline.execution_models import PipelineExecutionResult
@@ -121,17 +123,17 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         from src.pipeline.server.run_mappings import record_run_mapping
 
         session = self.session
-        session.output_dir = document_run_dir(pdf_path)
+        out_dir = document_run_dir(pdf_path)
+        with session._lock:
+            session.output_dir = out_dir
+            session.active_step = None
         session.update_result_state(res, pdf_path=pdf_path, language=language)
-        dec = res.get("decision", {})
+        dec = res["decision"]
         chosen_preset = str(dec.get("chosen_preset") or default_preset)
-        raw_score = dec.get("overall_confidence")
-        score = float(raw_score) if raw_score is not None else 0.0
-        raw_status = dec.get("status")
-        status = str(raw_status) if raw_status is not None else "UNKNOWN"
-        viols_count = len(res.get("violations", []))
+        score = float(dec["overall_confidence"])
+        status = str(dec["status"])
+        viols_count = len(res["violations"])
         t_end = datetime.now().strftime("%H:%M:%S")
-        out_dir = session.output_dir
 
         record_run_mapping(
             document_path=pdf_path,
@@ -141,7 +143,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             status=status,
             confidence=score,
             violations_count=viols_count,
-            total_pages=res.get("dom", {}).get("total_pages", 1) or 1,
+            total_pages=int(res["dom"]["total_pages"]),
             per_page_confidence=dec.get("per_page_confidence", {}),
             timestamp=t_end,
             repo_root=session.repo_root,
@@ -165,7 +167,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         """Submits an execution callable to the thread pool and sends the formatted HTTP response."""
         try:
             result = self.executor.submit(task_fn).result()
-            dec = result.get("decision") or {}
+            dec = result["decision"]
             executed_preset = str(dec.get("chosen_preset") or preset)
             response_body: Dict[str, Any] = {
                 "preset": executed_preset,
@@ -194,23 +196,26 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             payload: JSON request body dictionary.
         """
         timestamp = datetime.now().strftime("%H:%M:%S")
-        pdf_path, language = self._extract_document_and_language(payload)
-        threshold = float(payload.get("target_threshold", 0.85))
-        explicit_preset = payload.get("preset")
-        preset: Optional[str] = str(explicit_preset).strip() if explicit_preset else None
-        align_skew = bool(payload.get("align_skew", True))
-        visualize = bool(payload.get("visualize", True))
-        with_plan = bool(payload.get("with_plan", False))
-        plan_config = payload.get("plan_config")
-        force = bool(payload.get("force", payload.get("force_rerun", False)))
+        try:
+            req = RunPipelineRequest.model_validate(payload)
+            pdf_path, language = self._resolve_document_and_language(req.pdf_path, req.language)
+        except (ValidationError, ValueError, TypeError) as exc:
+            self.send_bad_request(str(exc))
+            return
+        threshold = req.target_threshold
+        preset: Optional[str] = req.preset
+        align_skew = req.align_skew
+        visualize = req.visualize
+        with_plan = req.with_plan
+        plan_config = req.plan_config
+        force = req.force
 
         from src.pipeline.orchestrator import run_pipeline
-        from src.pipeline.planner import PresetPlanner
         from src.utils import resolve_pdf_path
 
         plan_obj: Optional[DocumentPlan] = None
         if with_plan and plan_config:
-            planner = PresetPlanner()
+            planner = self._get_active_planner()
             raw_tax = str(plan_config.get("taxonomy", "standard"))
             tax_map = {
                 "standard": "general_text",
@@ -243,15 +248,15 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             if isinstance(raw_override_order, list) and raw_override_order:
                 override_order = [str(p) for p in raw_override_order]
             elif primary_override and fallback_override:
-                all_known = ["docling_fast", "docling_deep", "pypdfium_rapidocr", "vision_llm_direct"]
+                all_known = list(planner.weights.keys())
                 rest = [p for p in all_known if p not in (primary_override, fallback_override)]
                 override_order = [str(primary_override), str(fallback_override)] + rest
-            elif primary_override:
-                override_order = [str(primary_override)]
 
-            raw_verif_layers = plan_config.get("verification_layers") or payload.get("verification_layers")
+            raw_verif_layers = plan_config.get("verification_layers")
             resolved_verif_layers = (
-                [str(x) for x in raw_verif_layers] if isinstance(raw_verif_layers, (list, tuple)) else None
+                [str(x) for x in raw_verif_layers]
+                if isinstance(raw_verif_layers, (list, tuple))
+                else req.verification_layers
             )
 
             plan_obj = planner.create_plan(
@@ -304,12 +309,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
 
         session = self.session
         on_progress = session.make_progress_callback()
-        direct_verif_layers = payload.get("verification_layers")
-        resolved_run_layers = (
-            [str(x) for x in direct_verif_layers]
-            if isinstance(direct_verif_layers, (list, tuple))
-            else None
-        )
+        resolved_run_layers = req.verification_layers
 
         def _lookup_cached_dom(target_preset: str) -> Optional[DocumentDOM]:
             cached = session.get_cached_preset_result(pdf_path, target_preset, language)
@@ -363,13 +363,17 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         Args:
             payload: JSON request body dictionary.
         """
-        raw_preset = payload.get("preset")
-        preset = str(raw_preset).strip() if raw_preset else ""
-        if not preset:
-            self.send_bad_request("Missing 'preset' in request payload.")
+        try:
+            req = RerunPipelineRequest.model_validate(payload)
+            if not req.preset:
+                self.send_bad_request("Missing 'preset' in request payload.")
+                return
+            pdf_path, language = self._resolve_document_and_language(req.pdf_path, req.language)
+        except (ValidationError, ValueError, TypeError) as exc:
+            self.send_bad_request(str(exc))
             return
-        pdf_path, language = self._extract_document_and_language(payload)
-        force = bool(payload.get("force", payload.get("force_rerun", False)))
+        preset = req.preset
+        force = req.force
 
         if not force and self._try_serve_cached_preset(pdf_path, preset, language):
             return
@@ -412,9 +416,14 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         Args:
             payload: JSON request body containing run_id and optional output_dir / document_path.
         """
-        run_id = str(payload.get("run_id", "")).strip()
-        output_dir = payload.get("output_dir")
-        document_path = payload.get("document_path")
+        try:
+            req = RemoveRunRequest.model_validate(payload)
+        except ValidationError as exc:
+            self.send_bad_request(str(exc))
+            return
+        run_id = req.run_id
+        output_dir = req.output_dir
+        document_path = req.document_path
         if not run_id and not output_dir:
             self.send_bad_request("Missing run_id or output_dir")
             return
@@ -426,10 +435,9 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             document_path=document_path,
             repo_root=self.session.repo_root,
         )
-        self.session._preset_cache.invalidate_document(
-            str(document_path).strip() if document_path else None
-        )
-        self.session.viewer_data = None
-        if self.session.current_result:
-            self.session.current_result = None
+        with self.session._lock:
+            self.session._preset_cache.invalidate_document(document_path)
+            self.session.viewer_data = None
+            if self.session.current_result:
+                self.session.current_result = None
         self.send_ok({"run_id": run_id, "success": success})
