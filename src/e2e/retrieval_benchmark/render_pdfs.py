@@ -10,6 +10,7 @@ Needs Edge or Chrome for HTML-to-PDF printing. Run from the repo root:
 
 from __future__ import annotations
 
+import logging
 import re
 import shutil
 import subprocess
@@ -33,6 +34,7 @@ CSS = (
 )
 SCAN_DPI = 150
 SCAN_ROTATION_DEGREES = 0.7
+logger = logging.getLogger(__name__)
 
 
 def _find_browser() -> str:
@@ -78,7 +80,7 @@ def main() -> None:
         clean = OUT_DIR / f"{source.stem}.pdf"
         _print_pdf(browser, _to_html(source.read_text(encoding="utf-8")), clean)
         _rasterize(clean, OUT_DIR / f"{source.stem}_scan.pdf")
-        print(f"Rendered {clean.name} and {source.stem}_scan.pdf")
+        logger.info("Rendered %s and %s_scan.pdf", clean.name, source.stem)
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import re
 import subprocess
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 DEFAULT_REPO: str = "cernodatainc/cernodata"
+logger = logging.getLogger("cernodata.fetch_tasks")
 DEFAULT_OUTPUT_DIR: str = "src/tasks"
 GITHUB_API_BASE: str = "https://api.github.com"
 DEFAULT_PER_PAGE: int = 100
@@ -71,8 +73,8 @@ def detect_github_repo(cwd: Optional[str] = None) -> str:
             parsed = parse_github_repo_from_remote(completed.stdout)
             if parsed:
                 return parsed
-    except (OSError, subprocess.SubprocessError):
-        pass
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.debug("Could not detect git origin remote: %s", exc)
     return DEFAULT_REPO
 
 
@@ -129,8 +131,8 @@ def _http_get_json(
             err_payload = json.loads(exc.read().decode("utf-8", errors="replace"))
             if isinstance(err_payload, dict) and err_payload.get("message"):
                 detail = f": {err_payload['message']}"
-        except Exception:
-            pass
+        except (ValueError, UnicodeDecodeError) as parse_exc:
+            logger.debug("Could not parse GitHub error payload: %s", parse_exc)
         raise RuntimeError(f"GitHub API HTTP {exc.code} for {url}{detail}") from exc
     except urllib.error.URLError as exc:
         raise RuntimeError(f"Network error contacting GitHub API ({url}): {exc.reason}") from exc
@@ -335,8 +337,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if hasattr(sys.stdout, "reconfigure"):
         try:
             sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-        except Exception:
-            pass
+        except (AttributeError, ValueError) as reconfig_exc:
+            logger.debug("Could not reconfigure stdout encoding: %s", reconfig_exc)
 
     args = build_parser().parse_args(argv)
     repo = args.repo or detect_github_repo()
@@ -349,24 +351,24 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         else:
             issues = fetch_issues(repo=repo, state=args.state, labels=label_list, token=token)
     except RuntimeError as exc:
-        print(f"Error: {exc}", file=sys.stderr)
+        sys.stderr.write(f"Error: {exc}\n")
         return 1
 
     if not args.stdout:
         written = export_issues_markdown(issues, Path(args.output_dir))
-        print(f"Saved {len(written)} issue(s) from {repo} to {args.output_dir}.")
+        sys.stdout.write(f"Saved {len(written)} issue(s) from {repo} to {args.output_dir}.\n")
         return 0
 
     if args.format == "json":
-        print(json.dumps([asdict(item) for item in issues], indent=2))
+        sys.stdout.write(json.dumps([asdict(item) for item in issues], indent=2) + "\n")
     elif args.format == "markdown":
         if not issues:
-            print("No matching GitHub issues found.")
+            sys.stdout.write("No matching GitHub issues found.\n")
         else:
-            print("\n---\n\n".join(format_issue_markdown(item) for item in issues))
+            sys.stdout.write("\n---\n\n".join(format_issue_markdown(item) for item in issues) + "\n")
     else:
         show_body = args.include_body or (args.issue is not None)
-        print(format_issues_text(issues, include_body=show_body))
+        sys.stdout.write(format_issues_text(issues, include_body=show_body) + "\n")
 
     return 0
 
