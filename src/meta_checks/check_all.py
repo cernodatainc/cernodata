@@ -14,10 +14,12 @@ Consolidated meta checker executing all repository quality gates:
 
 from __future__ import annotations
 
+import argparse
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 from pathlib import Path
-from typing import Callable
+from typing import Callable, Optional, Sequence
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
@@ -61,45 +63,83 @@ def check_architectural_silos(root_dir: Path) -> int:
     return 0
 
 
-def run_command(cmd: list[str], desc: str, cwd: Path) -> int:
+def run_command(cmd: list[str], desc: str, cwd: Path, capture: bool = False) -> int:
     """Executes a command line tool and prints status."""
-    print(f"\n--- Running: {desc} ({' '.join(cmd)}) ---")
-    res = subprocess.run(cmd, cwd=cwd)
-    if res.returncode != 0:
-        print(f"[FAIL] {desc} returned non-zero exit code: {res.returncode}")
-        return res.returncode
+    if not capture:
+        print(f"\n--- Running: {desc} ({' '.join(cmd)}) ---")
+        res_plain = subprocess.run(cmd, cwd=cwd)
+        returncode = res_plain.returncode
+    else:
+        res_text = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True)
+        print(f"\n--- Running: {desc} ({' '.join(cmd)}) ---")
+        if res_text.stdout:
+            sys.stdout.write(res_text.stdout)
+        if res_text.stderr:
+            sys.stderr.write(res_text.stderr)
+        returncode = res_text.returncode
+    if returncode != 0:
+        print(f"[FAIL] {desc} returned non-zero exit code: {returncode}")
+        return returncode
     print(f"[PASS] {desc} completed successfully.")
     return 0
 
 
-def main() -> int:
+def _build_arg_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="cernodata Quality Verification Suite")
+    parser.add_argument(
+        "--fast",
+        action="store_true",
+        help="Skip @pytest.mark.slow tests for rapid inner-loop verification.",
+    )
+    return parser
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    args = _build_arg_parser().parse_args(argv)
     repo_root = REPO_ROOT
 
     print("====================================================================")
     print("cernodata Quality Verification Suite")
     print("====================================================================")
 
-    # Static gates: (header, check callable). Tool gates below print their own headers.
-    static_gates: list[tuple[str, Callable[[], int]]] = [
-        ("Gate 1: Strict Emoji Ban Compliance", lambda: check_emojis(repo_root)),
-        ("Gate 2: File Hygiene & Asset Policies", lambda: check_hygiene(repo_root)),
-        ("Gate 3: Type Annotation Completeness", lambda: check_type_annotations(repo_root)),
-        ("Gate 4: AST Integrity and Code Hygiene", lambda: check_ast(str(repo_root / "src"))),
-        ("Gate 5: Architectural Silo Invariants", lambda: check_architectural_silos(repo_root)),
-    ]
-    for header, gate in static_gates:
-        print(f"\n--- {header} ---")
-        if gate() != 0:
+    # Launch ruff and mypy concurrently while static Gates 1-5 run.
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        ruff_future = pool.submit(
+            run_command,
+            [sys.executable, "-m", "ruff", "check", "src/"],
+            "Ruff Linter",
+            repo_root,
+            True,
+        )
+        mypy_future = pool.submit(
+            run_command,
+            [sys.executable, "-m", "mypy"],
+            "Mypy Type Checker",
+            repo_root,
+            True,
+        )
+
+        # Static gates: (header, check callable).
+        static_gates: list[tuple[str, Callable[[], int]]] = [
+            ("Gate 1: Strict Emoji Ban Compliance", lambda: check_emojis(repo_root)),
+            ("Gate 2: File Hygiene & Asset Policies", lambda: check_hygiene(repo_root)),
+            ("Gate 3: Type Annotation Completeness", lambda: check_type_annotations(repo_root)),
+            ("Gate 4: AST Integrity and Code Hygiene", lambda: check_ast(str(repo_root / "src"))),
+            ("Gate 5: Architectural Silo Invariants", lambda: check_architectural_silos(repo_root)),
+        ]
+        for header, gate in static_gates:
+            print(f"\n--- {header} ---")
+            if gate() != 0:
+                return 1
+
+        if ruff_future.result() != 0 or mypy_future.result() != 0:
             return 1
 
-    tool_gates: list[tuple[list[str], str]] = [
-        ([sys.executable, "-m", "ruff", "check", "src/"], "Ruff Linter"),
-        ([sys.executable, "-m", "mypy"], "Mypy Type Checker"),
-        ([sys.executable, "-m", "pytest", "-q"], "Pytest Test Suite"),
-    ]
-    for cmd, desc in tool_gates:
-        if run_command(cmd, desc, repo_root) != 0:
-            return 1
+    pytest_cmd = [sys.executable, "-m", "pytest", "-q"]
+    if args.fast:
+        pytest_cmd.extend(["-m", "not slow"])
+    if run_command(pytest_cmd, "Pytest Test Suite", repo_root) != 0:
+        return 1
 
     print("\n====================================================================")
     print("[SUCCESS] All repository quality gates passed.")

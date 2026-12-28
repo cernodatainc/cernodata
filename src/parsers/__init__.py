@@ -1,7 +1,11 @@
 """
 src/parsers package re-exports
 """
-from src.parsers.docling_parser import DoclingParser
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from src.parsers.docling_parser import DoclingParser
+
 from src.parsers.pypdfium_parser import PyPdfiumParser
 from src.parsers.section_ocr import (
     OCRLine,
@@ -60,3 +64,11 @@ __all__ = [
     "parse_markdown_table",
     "parse_table_content",
 ]
+
+
+def __getattr__(name: str) -> Any:
+    """Lazily exports DoclingParser so importing src.parsers avoids loading Docling/Torch."""
+    if name == "DoclingParser":
+        from src.parsers.docling_parser import DoclingParser
+        return DoclingParser
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

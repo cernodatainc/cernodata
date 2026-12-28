@@ -18,6 +18,10 @@ from unittest.mock import patch
 from src.dom import BoundingBox, DOMNode, DocumentDOM
 from src.pipeline.server import PipelineViewerHandler, PipelineViewerServer
 
+# Ensure ephemeral localhost test servers bypass any ambient HTTP_PROXY.
+for _proxy_var in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+    os.environ.pop(_proxy_var, None)
+
 
 def make_test_node(
     raw_text: str = "Sample text",

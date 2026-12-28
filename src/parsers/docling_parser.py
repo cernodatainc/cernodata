@@ -7,9 +7,10 @@ Maps Docling structural items and bounding box coordinate origins into DocumentD
 
 from __future__ import annotations
 
-import os
+import importlib.util
 import logging
-from typing import Callable, Dict, List, Optional, Tuple
+import os
+from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional, Tuple
 
 from src.utils import generate_document_id, resolve_and_validate_pdf_path
 from src.dom import BoundingBox, DOMNode, DocumentDOM
@@ -30,21 +31,34 @@ from src.parsers.docling_types import (
     ProvenanceBearing,
 )
 
-HAS_DOCLING = False
-try:
-    from docling.document_converter import DocumentConverter, PdfFormatOption
-    from docling.datamodel.pipeline_options import (
-        EasyOcrOptions,
-        OcrMode,
-        OcrOptions,
-        PdfPipelineOptions,
-        RapidOcrOptions,
-        TesseractOcrOptions,
-    )
-    from docling.datamodel.base_models import InputFormat
-    HAS_DOCLING = True
-except ImportError:
-    HAS_DOCLING = False
+if TYPE_CHECKING:
+    from docling.datamodel.pipeline_options import OcrOptions, PdfPipelineOptions
+
+
+def _load_docling_modules() -> Optional[Dict[str, Any]]:
+    """Lazily imports Docling classes so non-Docling tests avoid heavy ML startup cost."""
+    try:
+        from docling.document_converter import DocumentConverter, PdfFormatOption
+        from docling.datamodel.pipeline_options import (
+            EasyOcrOptions,
+            OcrMode,
+            PdfPipelineOptions,
+            RapidOcrOptions,
+            TesseractOcrOptions,
+        )
+        from docling.datamodel.base_models import InputFormat
+    except ImportError:
+        return None
+    return {
+        "DocumentConverter": DocumentConverter,
+        "PdfFormatOption": PdfFormatOption,
+        "EasyOcrOptions": EasyOcrOptions,
+        "OcrMode": OcrMode,
+        "PdfPipelineOptions": PdfPipelineOptions,
+        "RapidOcrOptions": RapidOcrOptions,
+        "TesseractOcrOptions": TesseractOcrOptions,
+        "InputFormat": InputFormat,
+    }
 
 
 class DoclingParser:
@@ -70,8 +84,15 @@ class DoclingParser:
 
     def build_pipeline_options(self) -> Optional[PdfPipelineOptions]:
         """Constructs and configures PdfPipelineOptions and specialized OCR options."""
-        if not HAS_DOCLING:
+        mods = _load_docling_modules()
+        if mods is None:
             return None
+
+        PdfPipelineOptions = mods["PdfPipelineOptions"]
+        OcrMode = mods["OcrMode"]
+        RapidOcrOptions = mods["RapidOcrOptions"]
+        TesseractOcrOptions = mods["TesseractOcrOptions"]
+        EasyOcrOptions = mods["EasyOcrOptions"]
 
         ocr_langs = LANG_CODE_MAP.get(self.language, [self.language] if self.language else ["pl", "de", "fr", "es", "en"])
         pipeline_options = PdfPipelineOptions()
@@ -150,7 +171,7 @@ class DoclingParser:
 
     def parse(self, pdf_path: str) -> DocumentDOM:
         resolved_path = resolve_and_validate_pdf_path(pdf_path)
-        if not HAS_DOCLING:
+        if importlib.util.find_spec("docling") is None:
             raise RuntimeError("Docling library is not installed or available in this Python environment.")
 
         source_filename = os.path.basename(resolved_path)
@@ -158,6 +179,12 @@ class DoclingParser:
         return self._parse_with_docling(resolved_path, doc_id, source_filename)
 
     def _parse_with_docling(self, pdf_path: str, doc_id: str, source_filename: str) -> DocumentDOM:
+        mods = _load_docling_modules()
+        if mods is None:
+            raise RuntimeError("Docling library is not installed or available in this Python environment.")
+        DocumentConverter = mods["DocumentConverter"]
+        PdfFormatOption = mods["PdfFormatOption"]
+        InputFormat = mods["InputFormat"]
         pipeline_options = self.build_pipeline_options()
 
         try:
