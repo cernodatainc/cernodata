@@ -13,6 +13,11 @@ logger = logging.getLogger("cernodata.pipeline.artifact_exporter")
 
 from src.utils import mkdirs, save_json
 from src.dom import DocumentDOM
+from src.pipeline.exporters.rag_chunk_packer import (
+    DEFAULT_MAX_CHARS,
+    DEFAULT_OVERLAP_CHARS,
+    export_rag_jsonl,
+)
 from src.quality.layers import normalize_layers
 from src.quality.materialization import MaterializedVerificationResult
 from src.visualization import PageVisualizer, generate_interactive_html
@@ -56,11 +61,21 @@ def export_interactive_html_viewer(
     return generate_interactive_html(pdf_path, dom, decision, violations, output_path=html_path, plan=plan)
 
 
-def export_rag_chunks_artifact(dom: DocumentDOM, output_dir: str) -> Optional[str]:
-    """No-op hook for exporting hierarchical RAG JSONL chunks."""
-    # TODO(TASK-302): Export hierarchical RAG chunks JSONL (`export_rag_jsonl`) with parent header breadcrumbs.
-    _ = (dom, output_dir)
-    return None
+def export_rag_chunks_artifact(
+    dom: DocumentDOM,
+    output_dir: str,
+    max_chars: int = DEFAULT_MAX_CHARS,
+    overlap_chars: int = DEFAULT_OVERLAP_CHARS,
+) -> Optional[str]:
+    """Exports hierarchical RAG JSONL chunks with section heading breadcrumbs."""
+    mkdirs(output_dir)
+    output_path = os.path.join(output_dir, "output_chunks.jsonl")
+    return export_rag_jsonl(
+        dom=dom,
+        output_path=output_path,
+        max_chars=max_chars,
+        overlap_chars=overlap_chars,
+    )
 
 
 def export_markdown_and_sft_artifacts(dom: DocumentDOM, output_dir: str) -> Optional[str]:
