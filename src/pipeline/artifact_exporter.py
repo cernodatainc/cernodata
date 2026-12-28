@@ -15,7 +15,6 @@ from src.utils import mkdirs, save_json
 from src.dom import DocumentDOM
 from src.pipeline.exporters.rag_chunk_packer import (
     DEFAULT_MAX_CHARS,
-    DEFAULT_OVERLAP_CHARS,
     export_rag_jsonl,
 )
 from src.quality.layers import normalize_layers
@@ -65,10 +64,9 @@ def export_rag_chunks_artifact(
     dom: DocumentDOM,
     output_dir: str,
     max_chars: int = DEFAULT_MAX_CHARS,
-    overlap_chars: int = DEFAULT_OVERLAP_CHARS,
+    overlap_chars: Optional[int] = None,
 ) -> Optional[str]:
     """Exports hierarchical RAG JSONL chunks with section heading breadcrumbs."""
-    mkdirs(output_dir)
     output_path = os.path.join(output_dir, "output_chunks.jsonl")
     return export_rag_jsonl(
         dom=dom,

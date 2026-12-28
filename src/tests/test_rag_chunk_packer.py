@@ -302,7 +302,7 @@ class TestRAGChunkPacker(unittest.TestCase):
         self.assertGreater(len(chunks), 1)
         self.assertIn("Table 2: Detailed Ledger", chunks[0].text)
         self.assertNotIn("Table 2: Detailed Ledger", chunks[1].text)
-        for chunk in chunks[1:]:
+        for chunk in chunks:
             self.assertLessEqual(len(chunk.text), 160)
 
     def test_inferred_table_caption_and_numbered_heading_fallback(self) -> None:
@@ -313,6 +313,7 @@ class TestRAGChunkPacker(unittest.TestCase):
                 _make_node("h1", DOMNodeType.HEADING, "1. Overview", page=1),
                 _make_node("h2", DOMNodeType.HEADING, "1.1 Regional Breakdown", page=1),
                 _make_node("c1", DOMNodeType.PARAGRAPH, "Table 1: Regional sales summary", page=1, ocr_confidence=0.90),
+                _make_node("empty", DOMNodeType.PARAGRAPH, "   ", page=1),
                 _make_node("t1", DOMNodeType.TABLE_GRID, "", page=1, content_extra={"markdown_table": table_md}, ocr_confidence=0.94),
             ],
         )
@@ -323,6 +324,39 @@ class TestRAGChunkPacker(unittest.TestCase):
         self.assertEqual(chunks[0].node_ids, ["c1", "t1"])
         self.assertIn("Table 1: Regional sales summary", chunks[0].text)
         self.assertIn("| NA | 100 |", chunks[0].text)
+
+    def test_multiline_paragraph_split_avoids_decaying_duplicates_and_carries_paragraph_overlap(self) -> None:
+        multiline = "Short intro\n" + " ".join(f"tok{i:02d}" for i in range(30))
+        dom = _make_dom(
+            "doc_multi",
+            [
+                _make_node("h1", DOMNodeType.HEADING, "Notes", page=1, content_extra={"level": 1}),
+                _make_node("p1", DOMNodeType.PARAGRAPH, multiline, page=1),
+            ],
+        )
+        chunks = pack_dom_to_rag_chunks(dom, max_chars=70, overlap_chars=15)
+        self.assertLess(len(chunks), 10)
+        self.assertTrue(chunks[0].text.startswith("[Section: Notes] Short intro"))
+        self.assertFalse(chunks[1].text.startswith("[Section: Notes] hort intro"))
+
+        dom_overlap = _make_dom(
+            "doc_ov",
+            [
+                _make_node("h1", DOMNodeType.HEADING, "Sec", page=1, content_extra={"level": 1}),
+                _make_node("p1", DOMNodeType.PARAGRAPH, "Alpha beta gamma delta epsilon.", page=1),
+                _make_node("p2", DOMNodeType.PARAGRAPH, "Zeta eta theta iota kappa.", page=1),
+            ],
+        )
+        ov_chunks = pack_dom_to_rag_chunks(dom_overlap, max_chars=60, overlap_chars=15)
+        self.assertEqual(len(ov_chunks), 2)
+        self.assertIn("epsilon.", ov_chunks[1].text)
+        self.assertEqual(ov_chunks[1].node_ids, ["p1", "p2"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out_path = export_rag_chunks_artifact(dom_overlap, tmpdir, max_chars=100)
+            self.assertIsNotNone(out_path)
+            assert out_path is not None
+            self.assertTrue(os.path.isfile(out_path))
 
 
 if __name__ == "__main__":

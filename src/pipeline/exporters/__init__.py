@@ -11,7 +11,6 @@ from src.pipeline.exporters.rag_chunk_packer import (
     RAGChunkPacker,
     export_rag_jsonl,
     pack_dom_to_rag_chunks,
-    pack_rag_chunks,
 )
 
 __all__ = [
@@ -21,5 +20,4 @@ __all__ = [
     "RAGChunkPacker",
     "export_rag_jsonl",
     "pack_dom_to_rag_chunks",
-    "pack_rag_chunks",
 ]
