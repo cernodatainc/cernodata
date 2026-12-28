@@ -10,13 +10,14 @@ from __future__ import annotations
 import os
 import re
 import json
+import shutil
+import tempfile
 import threading
 import unittest
 import pytest
 import urllib.request
 import urllib.parse
 
-from src.utils import mkdirs
 from src.pipeline.planner import PresetPlanner, DocumentPlan
 from src.pipeline.server import find_available_port
 from src.tests.conftest import http_get, http_post_json, running_test_server
@@ -24,22 +25,28 @@ from src.tests.conftest import http_get, http_post_json, running_test_server
 
 class TestDataShapeServer(unittest.TestCase):
 
+    _temp_dir: tempfile.TemporaryDirectory[str]
+
     @classmethod
-    def setUpClass(cls):
+    def setUpClass(cls) -> None:
         cls.planner = PresetPlanner()
         cls.html_path = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "visualization",
             "data_shape_config.html"
         )
-        cls.test_output = "test_output_server"
-        mkdirs(cls.test_output)
+        cls._temp_dir = tempfile.TemporaryDirectory(prefix="test_output_server_", ignore_cleanup_errors=True)
+        cls.addClassCleanup(cls._cleanup_temp_dir)
+        cls.test_output = cls._temp_dir.name
 
     @classmethod
-    def tearDownClass(cls):
-        import shutil
-        if os.path.exists(cls.test_output):
-            shutil.rmtree(cls.test_output, ignore_errors=True)
+    def _cleanup_temp_dir(cls) -> None:
+        temp_dir = getattr(cls, "_temp_dir", None)
+        if temp_dir is not None:
+            temp_dir.cleanup()
+        test_output = getattr(cls, "test_output", None)
+        if test_output and os.path.exists(test_output):
+            shutil.rmtree(test_output, ignore_errors=True)
 
     def test_html_template_exists_and_contains_required_fields(self):
         self.assertTrue(os.path.exists(self.html_path), "data_shape_config.html does not exist.")
@@ -177,6 +184,7 @@ class TestDataShapeServer(unittest.TestCase):
             port=port,
             open_browser=False
         )
+        client_thread.join(timeout=1.0)
 
         self.assertIsNotNone(plan)
         self.assertEqual(plan.document_path, "simulated_doc.pdf")
