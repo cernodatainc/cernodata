@@ -152,6 +152,19 @@ DEFAULT_MUTED_CASES: List[MutedCase] = [
         violation_type="file_length",
         justification="Multi-engine section OCR parser supporting RapidOCR, Tesseract, and EasyOCR adapters.",
     ),
+    MutedCase("web/package-lock.json", "file_length", "Generated npm lockfile, never edited by hand."),
+    *(
+        MutedCase(path, "file_length", "UI v2 prototype file pending split during migration, see web/MIGRATION.md.")
+        for path in (
+            "web/src/components/results/Canvas.tsx",
+            "web/src/components/results/ElementTab.tsx",
+            "web/src/core/simulate.ts",
+            "web/src/core/store.ts",
+            "web/src/pages/EvaluatePage.tsx",
+            "web/src/pages/HomePage.tsx",
+            "web/src/pages/PlanPage.tsx",
+        )
+    ),
 ]
 
 
