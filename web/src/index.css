@@ -3,7 +3,9 @@
 /*
  * Design tokens. Every visual decision lives here, so the whole look can be
  * tuned from one place. Palette: black, white and greys; green, amber and red
- * only carry status, blue only marks focus and selection.
+ * only carry status, blue only marks focus, selection, switches and sliders.
+ * The exceptions are --action, the green main button of the plan, and --info,
+ * the navy "Plan changed" badge.
  */
 :root {
   --background: #f6f7f8;
@@ -24,17 +26,24 @@
   --success: #2e6e52;
   --success-soft: #eaf3ee;
   --success-border: #c3dccf;
-  --warning: #9a5b13;
+  --warning: #e0a100;
   --warning-soft: #fdf6ec;
   --warning-border: #f1dcbc;
   --danger: #b42318;
   --danger-soft: #fef3f2;
   --danger-border: #fecdca;
+  --info: #1e4b8a;
+  --info-soft: #eef3fa;
+  --info-border: #c5d3e8;
   --accent: #0d99ff;
   --accent-soft: #e7f4ff;
+  --control: #257de0;
+  --action: #61a98e;
+  --action-hover: #4e957a;
+  --action-active: #437f68;
 
   --ring: #0d99ff;
-  --radius: 6px;
+  --radius: 2px;
 }
 
 @theme inline {
@@ -63,13 +72,21 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-danger-border: var(--danger-border);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-info-border: var(--info-border);
   --color-accent: var(--accent);
   --color-accent-soft: var(--accent-soft);
+  --color-control: var(--control);
+  --color-action: var(--action);
+  --color-action-hover: var(--action-hover);
+  --color-action-active: var(--action-active);
   --color-ring: var(--ring);
 
-  --radius-sm: calc(var(--radius) - 2px);
+  --radius-sm: var(--radius);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: var(--radius);
 
   --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 

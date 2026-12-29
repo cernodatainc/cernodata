@@ -47,6 +47,49 @@ export function DropdownMenuCheckItem({
   );
 }
 
+/** Item with a visible checkbox. The menu stays open, so several can be changed in a row. */
+export function DropdownMenuCheckboxItem({ className, children, ...props }: Omit<React.ComponentProps<typeof D.CheckboxItem>, "onSelect">) {
+  return (
+    <D.CheckboxItem
+      className={cn(
+        "flex cursor-default select-none items-center gap-2 rounded-sm px-2 py-1.5 text-[13px] outline-none transition-colors data-[disabled]:opacity-45 data-[highlighted]:bg-hover",
+        className,
+      )}
+      {...props}
+      onSelect={(e) => e.preventDefault()}
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface">
+        <D.ItemIndicator>
+          <Check className="size-3 text-foreground" strokeWidth={3} />
+        </D.ItemIndicator>
+      </span>
+      {children}
+    </D.CheckboxItem>
+  );
+}
+
+export const DropdownMenuRadioGroup = D.RadioGroup;
+
+/** One-of-many choice: a tick on the left and bold text mark the current one. */
+export function DropdownMenuRadioItem({ className, children, ...props }: React.ComponentProps<typeof D.RadioItem>) {
+  return (
+    <D.RadioItem
+      className={cn(
+        "flex cursor-default select-none items-center gap-2.5 rounded-sm py-2 pl-2.5 pr-4 text-[13px] outline-none transition-colors data-[highlighted]:bg-hover data-[state=checked]:font-semibold",
+        className,
+      )}
+      {...props}
+    >
+      <span className="flex size-4 shrink-0 items-center justify-center">
+        <D.ItemIndicator>
+          <Check className="size-4" />
+        </D.ItemIndicator>
+      </span>
+      {children}
+    </D.RadioItem>
+  );
+}
+
 export function DropdownMenuLabel({ className, ...props }: React.ComponentProps<typeof D.Label>) {
   return <D.Label className={cn("px-2 pb-1 pt-1.5 text-[11px] font-medium text-muted-foreground", className)} {...props} />;
 }

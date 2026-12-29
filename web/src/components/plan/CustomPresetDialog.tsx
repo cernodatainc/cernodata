@@ -4,7 +4,6 @@ import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
-import { Segmented } from "@/components/ui/segmented";
 import { Select } from "@/components/ui/select";
 import { customPreset, DOC_TYPES, PRESETS, RECIPES } from "@/core/catalog";
 import { useStore } from "@/core/store";
@@ -39,6 +38,52 @@ const slug = (s: string) =>
     .replace(/[^a-z0-9]+/g, "_")
     .replace(/^_|_$/g, "")
     .slice(0, 40);
+
+const CONNECTIONS = [
+  { value: "cli", label: "Command line", Icon: Terminal },
+  { value: "http", label: "HTTP service", Icon: Globe },
+] as const;
+
+/** Looks and moves like ViewToggle in Documents: a bordered tile slides under the active option. The tile has the colour of the current view button in the top bar. */
+function ConnectionToggle({ value, onChange }: { value: CustomPresetConfig["backend"]; onChange: (v: CustomPresetConfig["backend"]) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Connection" className="relative flex rounded-md bg-white/40">
+      <span
+        aria-hidden
+        className={cn(
+          "absolute top-0 h-[30px] w-1/2 rounded-md border border-border bg-[#eff1f2] transition-[left] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]",
+          value === "http" ? "left-1/2" : "left-0",
+        )}
+      />
+      {CONNECTIONS.map(({ value: v, label, Icon }) => (
+        <button
+          key={v}
+          type="button"
+          role="radio"
+          aria-checked={v === value}
+          onClick={() => onChange(v)}
+          className={cn(
+            "relative flex h-[30px] flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-[13px] font-medium transition-colors duration-150",
+            v === value ? "text-foreground" : "text-[#8a8f96] hover:text-foreground",
+          )}
+        >
+          <Icon className="size-3.5" />
+          {label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** Like Field, for a group of buttons: a real label would pass its hover and clicks to the first button. */
+function ButtonGroupField({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <div>
+      <div className="mb-1.5 text-[12px] font-medium">{label}</div>
+      {children}
+    </div>
+  );
+}
 
 /** Connect a command-line tool or an HTTP service as a preset. */
 export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: boolean; onOpenChange: (o: boolean) => void; onAdded?: (id: string) => void }) {
@@ -89,21 +134,21 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
       side
       open={open}
       onOpenChange={onOpenChange}
-      title="Connect your own OCR"
+      title="Connect your own parser"
       description="Run a local command or call an HTTP service. It is ranked like the built-in presets."
       footer={
         <>
-          <Button variant="ghost" onClick={() => onOpenChange(false)}>
+          <Button size="sm" variant="ghost" className="h-9 border border-border" onClick={() => onOpenChange(false)}>
             Cancel
           </Button>
-          <Button disabled={!valid} onClick={save}>
-            Add preset
+          <Button size="sm" variant="action" className="h-9" disabled={!valid} onClick={save}>
+            Add parser
           </Button>
         </>
       }
     >
       <div className="space-y-4">
-        <Field label="Start from" hint="Community recipes fill in the form for common engines.">
+        <Field label="Start from" description="Community recipes fill in the form for common engines.">
           <Select
             value={recipe}
             onValueChange={loadRecipe}
@@ -128,20 +173,12 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
           </Field>
         </div>
 
-        <Field label="Connection">
-          <Segmented
-            className="w-full"
-            value={cfg.backend}
-            onChange={(v) => setCfg({ ...cfg, backend: v, target: "" })}
-            options={[
-              { value: "cli", label: <span className="flex items-center gap-1.5"><Terminal className="size-3.5" />Command line</span> },
-              { value: "http", label: <span className="flex items-center gap-1.5"><Globe className="size-3.5" />HTTP service</span> },
-            ]}
-          />
-        </Field>
+        <ButtonGroupField label="Connection">
+          <ConnectionToggle value={cfg.backend} onChange={(v) => setCfg({ ...cfg, backend: v, target: "" })} />
+        </ButtonGroupField>
 
         {cfg.backend === "cli" ? (
-          <Field label="Command" hint="Use {input_path}, {output_path} and {language}.">
+          <Field label="Command" description="Use {input_path}, {output_path} and {language}.">
             <Input
               value={cfg.target}
               onChange={(e) => setCfg({ ...cfg, target: e.target.value })}
@@ -150,7 +187,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
             />
           </Field>
         ) : (
-          <Field label="Endpoint URL" hint="Pages are sent to this address. The preset is not available when work must stay on this machine.">
+          <Field label="Endpoint URL" description="Pages are sent to this address. The preset is not available when work must stay on this machine.">
             <Input
               value={cfg.target}
               onChange={(e) => setCfg({ ...cfg, target: e.target.value })}
@@ -177,7 +214,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
           </Field>
         </div>
 
-        <Field label="Best for">
+        <ButtonGroupField label="Best for">
           <div className="flex flex-wrap gap-1.5">
             {DOC_TYPES.map((t) => {
               const on = cfg.bestTypes.includes(t.id);
@@ -189,7 +226,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
                   onClick={() => setCfg({ ...cfg, bestTypes: on ? cfg.bestTypes.filter((x) => x !== t.id) : [...cfg.bestTypes, t.id as DocType] })}
                   className={cn(
                     "rounded-md border px-2.5 py-1 text-[12px] transition-colors active:scale-95",
-                    on ? "border-foreground bg-foreground text-white" : "border-border hover:border-foreground/40",
+                    on ? "border-border bg-[#eff1f2]" : "border-border hover:border-foreground/40",
                   )}
                 >
                   {t.label}
@@ -197,7 +234,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
               );
             })}
           </div>
-        </Field>
+        </ButtonGroupField>
 
         <Field label="Notes">
           <Input value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Language packs, usage notes" />

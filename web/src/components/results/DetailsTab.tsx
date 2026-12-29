@@ -7,7 +7,7 @@ import { averageScore, compareMatrix, pct, runCounts, scoreBreakdown } from "@/c
 import type { Doc } from "@/core/types";
 import { clock, duration, timeAgo } from "@/lib/format";
 import { cn } from "@/lib/utils";
-import { actions, SectionTitle } from "./shared";
+import { actions, EditorIntro, EditorTitle } from "./shared";
 
 export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPage: (p: number) => void }) {
   const run = doc.run!;
@@ -16,17 +16,17 @@ export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPa
   return (
     <div className="divide-y divide-border">
       <section className="p-4">
-        <SectionTitle>Page {page}</SectionTitle>
-        <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 text-[13px]">
-          <dt className="text-muted-foreground">Confidence</dt>
+        <h3 className="mb-3 inline-flex h-7 items-center rounded-md border border-border bg-surface px-2 text-[12px] font-medium tabular-nums">Page {page}</h3>
+        <dl className="grid items-baseline grid-cols-[110px_1fr] gap-y-1.5 text-[13px]">
+          <dt className="text-[12px] font-medium">Confidence</dt>
           <dd className={cn("font-mono tabular-nums", pr.status === "passed" ? "text-success" : "text-danger")}>{pr.score !== null ? pct(pr.score) : "-"}</dd>
-          <dt className="text-muted-foreground">Preset</dt>
+          <dt className="text-[12px] font-medium">Preset</dt>
           <dd>{pr.presetId ? presetById(pr.presetId).name : "-"}</dd>
-          <dt className="text-muted-foreground">Attempts</dt>
+          <dt className="text-[12px] font-medium">Attempts</dt>
           <dd>{pr.history.length}</dd>
         </dl>
         <WhyNot100 doc={doc} page={page} />
-        <div className="mb-1.5 mt-4 text-[12px] font-medium">Checks</div>
+        <EditorTitle className="mt-4">Checks</EditorTitle>
         <ul className="space-y-1.5">
           {pr.checks.map((c) => (
             <li key={c.checkId} className="flex items-start gap-2 text-[12px]">
@@ -40,8 +40,7 @@ export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPa
       </section>
 
       <section className="p-4">
-        <SectionTitle>Check again in another language</SectionTitle>
-        <p className="mb-2.5 text-[12px] text-muted-foreground">Re-scores every page without parsing again. Useful when the language was guessed wrong.</p>
+        <EditorIntro title="Check again in another language">Re-scores every page without parsing again. Useful when the language was guessed wrong.</EditorIntro>
         <Select
           aria-label="Language"
           value={p.profile.language}
@@ -56,7 +55,7 @@ export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPa
       <RunHistory doc={doc} />
 
       <section className="p-4">
-        <SectionTitle>Decision log</SectionTitle>
+        <EditorTitle>Decision log</EditorTitle>
         <ol className="max-h-80 space-y-1 overflow-auto rounded-md border border-border bg-surface-muted p-3 font-mono text-[11px] leading-relaxed">
           {run.log.map((l, i) => (
             <li key={`${l.t}-${i}`} className="flex gap-2">
@@ -68,13 +67,13 @@ export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPa
       </section>
 
       <section className="p-4">
-        <SectionTitle>Plan used</SectionTitle>
-        <dl className="grid grid-cols-[110px_1fr] gap-y-1.5 text-[13px]">
-          <dt className="text-muted-foreground">Presets</dt>
+        <EditorTitle>Plan used</EditorTitle>
+        <dl className="grid items-baseline grid-cols-[110px_1fr] gap-y-1.5 text-[13px]">
+          <dt className="text-[12px] font-medium">Presets</dt>
           <dd>{p.presetOrder.map((x) => presetById(x).name).join(" > ")}</dd>
-          <dt className="text-muted-foreground">Target</dt>
+          <dt className="text-[12px] font-medium">Target</dt>
           <dd className="font-mono tabular-nums">{pct(p.targetConfidence)}</dd>
-          <dt className="text-muted-foreground">Checks</dt>
+          <dt className="text-[12px] font-medium">Checks</dt>
           <dd>
             {p.checks
               .filter((c) => c.enabled)
@@ -95,15 +94,14 @@ function Compare({ doc, page, onPage }: { doc: Doc; page: number; onPage: (p: nu
   const best = Array.from({ length: n }, (_, i) => Math.max(...rows.map((r) => r.scores[i])));
   return (
     <section className="p-4">
-      <SectionTitle>Presets per page</SectionTitle>
-      <p className="mb-2.5 text-[12px] text-muted-foreground">Scores each preset would get. Click a cell to open the page.</p>
+      <EditorIntro title="Presets per page">Scores each preset would get. Click a cell to open the page.</EditorIntro>
       <div className="overflow-auto rounded-md border border-border">
         <table className="w-full border-collapse text-[11px]">
           <thead>
-            <tr className="bg-surface-muted text-muted-foreground">
+            <tr className="bg-surface-muted text-foreground">
               <th className="sticky left-0 bg-surface-muted px-2 py-1.5 text-left font-medium">Preset</th>
               {Array.from({ length: n }, (_, i) => (
-                <th key={i} className={cn("px-1.5 py-1.5 text-center font-mono font-normal", i + 1 === page && "text-foreground")}>
+                <th key={i} className={cn("px-1.5 py-1.5 text-center font-mono", i + 1 === page ? "font-semibold" : "font-normal")}>
                   {i + 1}
                 </th>
               ))}
@@ -121,7 +119,7 @@ function Compare({ doc, page, onPage }: { doc: Doc; page: number; onPage: (p: nu
                       onClick={() => onPage(i + 1)}
                       title={`Page ${i + 1}: ${pct(s)}`}
                       className={cn(
-                        "w-full rounded-[2px] py-1 text-center font-mono tabular-nums transition-colors hover:outline hover:outline-1 hover:outline-foreground/40",
+                        "w-full rounded-md py-1 text-center font-mono tabular-nums transition-colors hover:outline hover:outline-1 hover:outline-foreground/40",
                         s >= target ? "bg-success-soft text-success" : "bg-danger-soft text-danger",
                         s === best[i] && "font-semibold",
                         i + 1 === page && "outline outline-1 outline-foreground",
@@ -146,15 +144,14 @@ function RunHistory({ doc }: { doc: Doc }) {
   const all = [run, ...doc.pastRuns];
   return (
     <section className="p-4">
-      <SectionTitle>Runs</SectionTitle>
-      {all.length === 1 ? <p className="text-[12px] text-muted-foreground">This is the first run of this document.</p> : null}
+      {all.length === 1 ? <EditorIntro title="Runs">This is the first run of this document.</EditorIntro> : <EditorTitle>Runs</EditorTitle>}
       <ol className="space-y-1.5">
         {all.map((r, i) => {
           const c = runCounts(r);
           const current = i === 0;
           return (
             <li key={r.id} className={cn("flex items-center gap-3 rounded-md border px-3 py-2", current ? "border-foreground" : "border-border")}>
-              <History className="size-3.5 shrink-0 text-muted-foreground" />
+              <History className="size-3.5 shrink-0 text-foreground" />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2 text-[12px]">
                   <span className="font-medium">{timeAgo(r.startedAt)}</span>
@@ -188,24 +185,25 @@ function WhyNot100({ doc, page }: { doc: Doc; page: number }) {
   const missing = Math.round((1 - pr.score) * 100);
   return (
     <div className="mt-3 rounded-md border border-border p-3">
-      <div className="mb-1 flex items-baseline justify-between text-[12px]">
+      <div className="mb-0.5 flex items-baseline justify-between text-[12px]">
         <span className="font-medium">Why not 100%</span>
         <span className="font-mono tabular-nums text-muted-foreground">-{missing} points</span>
       </div>
-      <p className="mb-2.5 text-[11px] leading-snug text-muted-foreground">
+      <p className="mb-2.5 text-[11px] text-muted-foreground">
         A page starts at 100%. Each check and the engine take points off for what they are unsure about. The page passes when it stays at or above the {pct(doc.plan.targetConfidence)} target.
       </p>
       {/* Stacked bar: score plus each deduction. */}
-      <div className="mb-2.5 flex h-1.5 overflow-hidden rounded-full bg-surface-muted">
+      <div className="mb-2.5 flex h-1.5 overflow-hidden rounded-md bg-surface-muted">
         <span className={pr.status === "passed" ? "bg-success" : "bg-danger"} style={{ width: `${(pr.score ?? 0) * 100}%` }} />
         {parts.map((d, i) => (
           <span key={d.label} className="border-l border-surface bg-foreground" style={{ width: `${d.points}%`, opacity: 0.55 - i * 0.08 }} />
         ))}
       </div>
-      <ul className="space-y-1">
+      {/* The number column is as wide as its longest number. */}
+      <ul className="grid grid-cols-[auto_1fr] gap-x-2 gap-y-1">
         {parts.map((d) => (
-          <li key={d.label} className="flex items-start gap-2 text-[11px]">
-            <span className="w-9 shrink-0 text-right font-mono tabular-nums">-{d.points}</span>
+          <li key={d.label} className="col-span-2 grid grid-cols-subgrid items-start text-[11px]">
+            <span className="font-mono tabular-nums">-{d.points}</span>
             <span className="min-w-0">
               <span className="font-medium">{d.label}.</span> <span className="text-muted-foreground">{d.detail}</span>
             </span>

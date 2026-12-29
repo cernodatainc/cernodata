@@ -443,12 +443,13 @@ export function resumeRun(doc: Doc, now: number): Doc {
 
 /**
  * Starts a new attempt with the given preset on every page that has not
- * passed yet. Works from a stopped or a completed run.
+ * passed yet, or on exactly the given pages. Works from a stopped or a
+ * completed run.
  */
-export function retryWithPreset(doc: Doc, presetId: string, now: number): Doc {
+export function retryWithPreset(doc: Doc, presetId: string, now: number, only?: number[]): Doc {
   const run = doc.run;
   if (!run || run.status === "running") return doc;
-  const targets = run.pages.filter((p) => p.status !== "passed").map((p) => p.page);
+  const targets = run.pages.filter((p) => (only ? only.includes(p.page) : p.status !== "passed")).map((p) => p.page);
   if (targets.length === 0) return doc;
   const attempts = run.attempts.map((a) => (a.status === "running" ? { ...a, status: "stopped" as const } : a));
   const preset = presetById(presetId);

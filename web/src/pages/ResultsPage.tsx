@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Ellipsis, Save } from "lucide-react";
+import { Ellipsis, PanelLeftClose, PanelLeftOpen, Save } from "lucide-react";
 import { toast } from "sonner";
 import { PageView } from "@/components/app/PageView";
 import { TopBar } from "@/components/app/TopBar";
@@ -55,6 +55,12 @@ export function ResultsPage({ doc, initialPage }: { doc: Doc; initialPage?: numb
   const [tool, setTool] = React.useState<Tool>("select");
   const [view, setView] = React.useState<ViewOptions>({ allBoxes: true, diff: false, kinds: [...ELEMENT_KINDS] });
   const [hoverIds, setHoverIds] = React.useState<string[]>([]);
+  /** Issues ticked for a re-run. Kept here so switching tabs does not clear them. */
+  const [picked, setPicked] = React.useState<string[]>([]);
+  /** Elements ticked for merging or deleting. */
+  const [pickedEls, setPickedEls] = React.useState<string[]>([]);
+  /** Elements ticked for copying their Markdown. */
+  const [pickedOutput, setPickedOutput] = React.useState<string[]>([]);
   const [shortcuts, setShortcuts] = React.useState(false);
 
   // The raw parse, for the diff overlay and "Revert to raw".
@@ -182,29 +188,30 @@ export function ResultsPage({ doc, initialPage }: { doc: Doc; initialPage?: numb
           onDrawn={onDrawn}
           onShortcuts={() => setShortcuts(true)}
         />
-        <aside className="flex w-[400px] shrink-0 flex-col border-l border-border bg-surface">
-          <Summary doc={doc} onReviewNext={() => firstOpen && selectIssue(firstOpen)} onExplain={() => setTab("details")} />
+        <SidePanel>
+          <Summary doc={doc} onExplain={() => setTab("details")} />
           <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)} className="flex min-h-0 flex-1 flex-col">
             <TabsList>
-              <TabsTrigger value="issues">
-                Issues
-                {openIssues.length ? (
-                  <span key={openIssues.length} className="rounded-full bg-foreground px-1.5 text-[10px] leading-4 text-white animate-pop">
-                    {openIssues.length}
-                  </span>
-                ) : null}
-              </TabsTrigger>
+              <TabsTrigger value="issues">Issues</TabsTrigger>
               <TabsTrigger value="element">Element</TabsTrigger>
               <TabsTrigger value="output">Output</TabsTrigger>
               <TabsTrigger value="details">Details</TabsTrigger>
             </TabsList>
-            <TabsContent value="issues" className="min-h-0 flex-1 overflow-auto">
-              <IssuesTab doc={doc} sel={sel} onSelect={selectIssue} />
+            <TabsContent value="issues" className="flex min-h-0 flex-1 flex-col">
+              <IssuesTab doc={doc} sel={sel} onSelect={selectIssue} picked={picked} setPicked={setPicked} />
             </TabsContent>
-            <TabsContent value="element" className="min-h-0 flex-1 overflow-auto">
-              <ElementTab doc={doc} sel={sel} view={view} onSelect={(el, shift) => selectElement(el, shift, false)} onClear={clearSelection} />
+            <TabsContent value="element" className="flex min-h-0 flex-1 flex-col">
+              <ElementTab
+                doc={doc}
+                sel={sel}
+                view={view}
+                onSelect={(el, shift) => selectElement(el, shift, false)}
+                onClear={clearSelection}
+                picked={pickedEls}
+                setPicked={setPickedEls}
+              />
             </TabsContent>
-            <TabsContent value="output" className="min-h-0 flex-1 overflow-auto">
+            <TabsContent value="output" className="flex min-h-0 flex-1 flex-col">
               <OutputTab
                 doc={doc}
                 sel={sel}
@@ -213,13 +220,15 @@ export function ResultsPage({ doc, initialPage }: { doc: Doc; initialPage?: numb
                   setHoverIds([]);
                   selectElement(el, false, false);
                 }}
+                picked={pickedOutput}
+                setPicked={setPickedOutput}
               />
             </TabsContent>
             <TabsContent value="details" className="min-h-0 flex-1 overflow-auto">
               <DetailsTab doc={doc} page={sel.page} onPage={goPage} />
             </TabsContent>
           </Tabs>
-        </aside>
+        </SidePanel>
       </div>
 
       <Dialog open={shortcuts} onOpenChange={setShortcuts} title="Keyboard shortcuts" className="w-[420px]">
@@ -247,19 +256,14 @@ function ResultsActions({ doc, onSave, onShortcuts }: { doc: Doc; onSave: () => 
       ) : edits ? (
         <span className="text-[12px] text-muted-foreground">Saved</span>
       ) : null}
-      <Tooltip content="Save changes  (Ctrl+S)">
-        <Button size="sm" variant={doc.dirty ? "default" : "outline"} disabled={!doc.dirty} onClick={onSave}>
-          <Save />
-          Save
-        </Button>
-      </Tooltip>
-      <ExportMenu doc={doc} />
       <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <Button size="icon-sm" variant="ghost" aria-label="More">
-            <Ellipsis />
-          </Button>
-        </DropdownMenuTrigger>
+        <Tooltip content="More" side="bottom">
+          <DropdownMenuTrigger asChild>
+            <Button size="toolbar" variant="toolbar" aria-label="More">
+              <Ellipsis />
+            </Button>
+          </DropdownMenuTrigger>
+        </Tooltip>
         <DropdownMenuContent align="end" className="w-56">
           <DropdownMenuItem
             onSelect={() => {
@@ -275,53 +279,146 @@ function ResultsActions({ doc, onSave, onShortcuts }: { doc: Doc; onSave: () => 
           <DropdownMenuItem onSelect={onShortcuts}>Keyboard shortcuts</DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <Tooltip content="Save changes" side="bottom">
+        {/* aria-disabled instead of disabled, so the tooltip still shows when there is nothing to save. */}
+        <Button
+          size="toolbar"
+          variant="toolbar"
+          aria-label="Save changes"
+          aria-disabled={!doc.dirty}
+          onClick={doc.dirty ? onSave : undefined}
+          className={cn(!doc.dirty && "cursor-default active:scale-100 [&_svg]:opacity-45")}
+        >
+          <Save />
+        </Button>
+      </Tooltip>
+      <ExportMenu doc={doc} />
     </div>
   );
 }
 
+const PANEL_MIN = 400;
+const PANEL_MAX = 640;
+/** Kept free for the page strip and a readable page, so a wide panel cannot squeeze them on small screens. */
+const PANEL_REST = 620;
+
+/** Right panel. Drag its left edge to resize it, double-click the edge to go back to the default width. */
+function SidePanel({ children }: { children: React.ReactNode }) {
+  const [width, setWidth] = React.useState(PANEL_MIN);
+  const ref = React.useRef<HTMLElement>(null);
+  const drag = React.useRef<{ x: number; width: number } | null>(null);
+  const resize = (w: number) => setWidth(Math.round(Math.max(PANEL_MIN, Math.min(PANEL_MAX, window.innerWidth - PANEL_REST, w))));
+  // The window may have shrunk since the last drag, so start from what is on screen.
+  const shown = () => ref.current!.getBoundingClientRect().width;
+  const endDrag = () => {
+    drag.current = null;
+  };
+
+  return (
+    <aside
+      ref={ref}
+      style={{ width, maxWidth: `max(${PANEL_MIN}px, calc(100vw - ${PANEL_REST}px))` }}
+      className="relative flex shrink-0 flex-col border-l border-border bg-surface"
+    >
+      <div
+        role="separator"
+        aria-orientation="vertical"
+        aria-label="Resize panel"
+        aria-valuemin={PANEL_MIN}
+        aria-valuemax={PANEL_MAX}
+        aria-valuenow={width}
+        tabIndex={0}
+        onPointerDown={(e) => {
+          if (e.button !== 0) return;
+          e.preventDefault();
+          e.currentTarget.setPointerCapture(e.pointerId);
+          drag.current = { x: e.clientX, width: shown() };
+        }}
+        onPointerMove={(e) => {
+          if (drag.current) resize(drag.current.width + drag.current.x - e.clientX);
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
+        onDoubleClick={() => setWidth(PANEL_MIN)}
+        onKeyDown={(e) => {
+          if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+          // The page listens to the same arrows to change pages.
+          e.preventDefault();
+          e.stopPropagation();
+          resize(shown() + (e.key === "ArrowLeft" ? 20 : -20));
+        }}
+        className="absolute inset-y-0 -left-[3px] z-20 w-2 cursor-col-resize touch-none after:absolute after:inset-y-0 after:left-0.5 after:w-0.5 after:transition-colors hover:after:bg-border-strong active:after:bg-subtle-foreground"
+      />
+      {children}
+    </aside>
+  );
+}
+
+/** Page thumbnails, with a small tab at the bottom edge that hides or shows them. */
 function PageStrip({ doc, current, onSelect }: { doc: Doc; current: number; onSelect: (p: number) => void }) {
   const run = doc.run!;
+  const [open, setOpen] = React.useState(true);
   const refs = React.useRef(new Map<number, HTMLButtonElement>());
   React.useEffect(() => {
     refs.current.get(current)?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   }, [current]);
   return (
-    <nav aria-label="Pages" className="w-[104px] shrink-0 overflow-auto border-r border-border bg-surface px-3 py-3">
-      <ul className="stagger space-y-3">
-        {run.pages.map((pr, i) => {
-          const pageIssues = doc.issues.filter((x) => x.page === pr.page && x.status === "open");
-          const err = pageIssues.some((x) => x.severity === "error");
-          const warn = !err && pageIssues.length > 0;
-          const busy = doc.pageJob?.page === pr.page;
-          return (
-            <li key={pr.page} style={{ ["--i" as string]: i }}>
-              <button
-                ref={(el) => {
-                  if (el) refs.current.set(pr.page, el);
-                }}
-                type="button"
-                onClick={() => onSelect(pr.page)}
-                aria-current={current === pr.page ? "page" : undefined}
-                className="group block w-full text-left"
-              >
-                <div
-                  className={cn(
-                    "relative overflow-hidden rounded-[2px] transition-[box-shadow,transform] duration-200 group-hover:-translate-y-px",
-                    current === pr.page ? "shadow-[0_0_0_2px_var(--foreground)]" : "shadow-[0_0_0_1px_rgba(0,0,0,0.1)] group-hover:shadow-[0_0_0_1px_rgba(0,0,0,0.3)]",
-                  )}
-                >
-                  <PageView doc={doc} page={pr.page} width={78} quality="thumb" />
-                  {busy ? <div className="absolute inset-x-0 h-6 animate-scan border-b-2 border-foreground/70 bg-linear-to-b from-transparent to-foreground/10" /> : null}
-                </div>
-                <div className="mt-1 flex items-center justify-between text-[11px]">
-                  <span className={cn(current === pr.page ? "font-medium text-foreground" : "text-muted-foreground")}>{pr.page}</span>
-                  <span className={cn("size-1.5 rounded-full", err ? "bg-danger" : warn ? "bg-warning" : pr.status === "passed" ? "bg-success" : "bg-border-strong")} />
-                </div>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
-    </nav>
+    <div className={cn("relative z-20 shrink-0 transition-[width] duration-200 ease-out", open ? "w-[132px]" : "w-0")}>
+      {/* Clip, not hidden: scrollIntoView must not be able to scroll this box sideways. */}
+      <div className="absolute inset-0 overflow-clip">
+        {/* Wide enough for a 96px thumbnail, its margins and the scrollbar. */}
+        <nav
+          id="page-strip"
+          aria-label="Pages"
+          inert={!open}
+          className="absolute inset-y-0 right-0 w-[132px] overflow-y-auto overflow-x-hidden border-r border-border bg-surface py-3"
+        >
+          <ul className="stagger mx-auto w-24 space-y-3">
+            {run.pages.map((pr, i) => {
+              const pageIssues = doc.issues.filter((x) => x.page === pr.page && x.status === "open");
+              const err = pageIssues.some((x) => x.severity === "error");
+              const warn = !err && pageIssues.length > 0;
+              const busy = doc.pageJob?.page === pr.page;
+              return (
+                <li key={pr.page} style={{ ["--i" as string]: i }}>
+                  <button
+                    ref={(el) => {
+                      if (el) refs.current.set(pr.page, el);
+                    }}
+                    type="button"
+                    onClick={() => onSelect(pr.page)}
+                    aria-current={current === pr.page ? "page" : undefined}
+                    className="group block w-full text-left"
+                  >
+                    <div
+                      className={cn(
+                        "relative overflow-hidden rounded-md transition-[box-shadow,transform] duration-200 group-hover:-translate-y-px",
+                        current === pr.page ? "shadow-[0_0_0_2px_var(--foreground)]" : "shadow-[0_0_0_1px_rgba(0,0,0,0.1)] group-hover:shadow-[0_0_0_1px_rgba(0,0,0,0.3)]",
+                      )}
+                    >
+                      <PageView doc={doc} page={pr.page} width={96} quality="thumb" />
+                      {busy ? <div className="absolute inset-x-0 h-6 animate-scan border-b-2 border-foreground/70 bg-linear-to-b from-transparent to-foreground/10" /> : null}
+                    </div>
+                    <div className="mt-1 flex items-center justify-between text-[11px]">
+                      <span className={cn(current === pr.page ? "font-medium text-foreground" : "text-muted-foreground")}>{pr.page}</span>
+                      <span className={cn("size-1.5 rounded-md", err ? "bg-danger" : warn ? "bg-warning" : pr.status === "passed" ? "bg-success" : "bg-border-strong")} />
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </div>
+      {/* Overlaps the strip's border by 1px, so the two read as one surface. */}
+      <div className="absolute bottom-0 left-full -ml-px flex size-8 items-center justify-center rounded-tr-md border-r border-t border-border bg-surface">
+        <Tooltip content={open ? "Hide pages" : "Show pages"} side="right">
+          {/* Same button as Export. No aria-expanded: it would keep the pressed background while the strip is open. */}
+          <Button size="toolbar" variant="toolbar" aria-label={open ? "Hide pages" : "Show pages"} aria-controls="page-strip" onClick={() => setOpen(!open)}>
+            {open ? <PanelLeftClose /> : <PanelLeftOpen />}
+          </Button>
+        </Tooltip>
+      </div>
+    </div>
   );
 }

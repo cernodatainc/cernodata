@@ -9,7 +9,7 @@ import { Stepper } from "./Stepper";
 export function TopBar({ doc, step, right }: { doc: Doc; step: StepId; right?: React.ReactNode }) {
   const folder = useStore((s) => (doc.folderId ? s.folders[doc.folderId] : undefined));
   return (
-    <header className="grid h-14 grid-cols-[1fr_auto_1fr] items-center border-b border-border bg-surface px-4">
+    <header className="flex h-14 shrink-0 items-center justify-between border-b border-border bg-surface px-4">
       <div className="flex min-w-0 items-center gap-2 overflow-hidden pr-3">
         <a href={hrefFor({ name: "home" })} className="flex h-8 items-center rounded-md px-1.5 transition-opacity hover:opacity-70" aria-label="All documents">
           <Logo />
@@ -34,8 +34,10 @@ export function TopBar({ doc, step, right }: { doc: Doc; step: StepId; right?: R
           {doc.name}
         </span>
       </div>
-      <Stepper doc={doc} current={step} />
-      <div className="flex items-center justify-end gap-2">{right}</div>
+      <div className="flex shrink-0 items-center gap-2">
+        {right}
+        <Stepper doc={doc} current={step} />
+      </div>
     </header>
   );
 }

@@ -89,6 +89,21 @@ export function mergeElements(els: DocElement[], aId: string, bId: string): { el
   return { elements, id: merged.id };
 }
 
+/** Merges any number of elements on one page, top to bottom. Null when there are fewer than two or they span pages. */
+export function mergeMany(els: DocElement[], ids: string[]): { elements: DocElement[]; id: string } | null {
+  const [first, ...rest] = els.filter((e) => ids.includes(e.id)).sort((a, b) => a.bbox[1] - b.bbox[1]);
+  if (!first || !rest.length || rest.some((e) => e.page !== first.page)) return null;
+  return rest.reduce((acc, e) => mergeElements(acc.elements, acc.id, e.id) ?? acc, { elements: els, id: first.id });
+}
+
+/** Moves an element right before or after another one in reading order. Both must be on the same page. */
+export function moveElement(els: DocElement[], id: string, targetId: string, after: boolean): DocElement[] {
+  const el = els.find((e) => e.id === id);
+  const target = els.find((e) => e.id === targetId);
+  if (!el || !target || el === target || el.page !== target.page) return els;
+  return els.flatMap((e) => (e === el ? [] : e === target ? (after ? [e, el] : [el, e]) : [e]));
+}
+
 /** Splits an element at a text offset into two vertically stacked elements. */
 export function splitElement(els: DocElement[], id: string, offset: number, newId: string): DocElement[] | null {
   const el = els.find((e) => e.id === id);
@@ -118,6 +133,23 @@ export function addSection(els: DocElement[], page: number, bbox: BBox, id: stri
 
 export function tableText(rows: string[][]): string {
   return rows.map((r) => r.join(" | ")).join("\n");
+}
+
+/** Pads short rows, so every row has the same number of cells. */
+export function evenRows(rows: string[][]): string[][] {
+  const width = Math.max(1, ...rows.map((r) => r.length));
+  return rows.map((r) => [...r, ...Array<string>(width - r.length).fill("")]);
+}
+
+export const insertRow = (rows: string[][], at: number): string[][] => [...rows.slice(0, at), rows[0].map(() => ""), ...rows.slice(at)];
+export const insertColumn = (rows: string[][], at: number): string[][] => rows.map((r) => [...r.slice(0, at), "", ...r.slice(at)]);
+export const deleteRow = (rows: string[][], at: number): string[][] => rows.filter((_, i) => i !== at);
+export const deleteColumn = (rows: string[][], at: number): string[][] => rows.map((r) => r.filter((_, i) => i !== at));
+
+/** The first row is the header. A "|" inside a cell is escaped, or it would start a new cell. */
+export function tableMarkdown(rows: string[][]): string {
+  const line = (r: string[]) => `| ${r.map((c) => c.replace(/\|/g, "\\|")).join(" | ")} |`;
+  return [line(rows[0]), line(rows[0].map(() => "---")), ...rows.slice(1).map(line)].join("\n");
 }
 
 export interface ReparseOptions {
@@ -180,8 +212,7 @@ export function toMarkdown(el: DocElement): string {
     case "table": {
       const rows = el.rows ?? [];
       if (!rows.length) return el.text;
-      const line = (r: string[]) => `| ${r.join(" | ")} |`;
-      return [line(rows[0]), line(rows[0].map(() => "---")), ...rows.slice(1).map(line)].join("\n");
+      return tableMarkdown(rows);
     }
     case "figure":
       return `*${el.text}*`;

@@ -83,7 +83,8 @@ interface Actions {
   start: (id: string) => void;
   stop: (id: string) => void;
   resume: (id: string) => void;
-  retry: (id: string, presetId: string) => void;
+  /** Without `pages`, retries every page that has not passed. */
+  retry: (id: string, presetId: string, pages?: number[]) => void;
   step: (id: string) => void;
   rerunPage: (id: string, page: number, presetId: string, boost?: number) => void;
   cancelPageJob: (id: string) => void;
@@ -458,9 +459,9 @@ export const useStore = create<Store>()(
           if (get().docs[id]?.run?.status === "running") ensureTicking(id);
         },
 
-        retry: (id, presetId) => {
+        retry: (id, presetId, pages) => {
           stopJob(id);
-          update(id, (d) => retryWithPreset(d, presetId, Date.now()));
+          update(id, (d) => retryWithPreset(d, presetId, Date.now(), pages));
           if (get().docs[id]?.run?.status === "running") ensureTicking(id);
         },
 

@@ -9,8 +9,13 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default: "bg-primary text-primary-foreground hover:bg-primary-hover",
+        /** Main button of the plan: start, resume, re-run, view results. */
+        action: "border border-border bg-action text-white hover:bg-action-hover active:bg-action-active",
         outline: "border border-border-strong bg-surface text-foreground hover:border-foreground/40 hover:bg-hover",
         ghost: "text-foreground hover:bg-hover",
+        /** Top bar button; same colours as Plan, Evaluate and Results. */
+        toolbar:
+          "text-foreground hover:bg-[#f5f6f7] active:bg-[#eff1f2] aria-expanded:bg-[#eff1f2] [&_svg]:size-4",
         subtle: "bg-active text-foreground hover:bg-border",
         danger: "border border-danger-border bg-surface text-danger hover:bg-danger-soft",
         link: "h-auto px-0 text-foreground underline-offset-4 hover:underline active:scale-100",
@@ -21,6 +26,7 @@ const buttonVariants = cva(
         lg: "h-10 px-4 text-[14px]",
         icon: "size-8",
         "icon-sm": "size-7 [&_svg]:size-3.5",
+        toolbar: "h-7 min-w-7 gap-0.5 px-1.5",
       },
     },
     defaultVariants: { variant: "default", size: "md" },

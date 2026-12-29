@@ -41,7 +41,7 @@ export function Segmented<T extends string>({
       {box ? (
         <span
           aria-hidden
-          className="absolute inset-y-0.5 rounded-[4px] border border-border bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-[left,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
+          className="absolute inset-y-0.5 rounded-md border border-border bg-surface shadow-[0_1px_2px_rgba(0,0,0,0.06)] transition-[left,width] duration-250 ease-[cubic-bezier(0.22,1,0.36,1)]"
           style={{ left: box.left, width: box.width }}
         />
       ) : null}
@@ -56,7 +56,7 @@ export function Segmented<T extends string>({
           disabled={disabled}
           onClick={() => onChange(o.value)}
           className={cn(
-            "relative z-10 flex-1 whitespace-nowrap rounded-[4px] font-medium transition-colors duration-150",
+            "relative z-10 flex-1 whitespace-nowrap rounded-md font-medium transition-colors duration-150",
             size === "sm" ? "h-6 px-2 text-[12px]" : "h-7 px-3 text-[13px]",
             o.value === value ? "text-foreground" : "text-muted-foreground hover:text-foreground",
           )}

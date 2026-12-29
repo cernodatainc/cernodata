@@ -9,10 +9,24 @@ export const Input = React.forwardRef<HTMLInputElement, React.InputHTMLAttribute
 );
 Input.displayName = "Input";
 
-export function Field({ label, hint, children, className }: { label: string; hint?: string; children: React.ReactNode; className?: string }) {
+/** "hint" sits under the control, "description" between the label and the control. */
+export function Field({
+  label,
+  description,
+  hint,
+  children,
+  className,
+}: {
+  label: string;
+  description?: string;
+  hint?: string;
+  children: React.ReactNode;
+  className?: string;
+}) {
   return (
     <label className={cn("block", className)}>
-      <span className="mb-1.5 block text-[12px] font-medium">{label}</span>
+      <span className={cn("block text-[12px] font-medium", description ? "mb-0.5" : "mb-1.5")}>{label}</span>
+      {description ? <span className="mb-1.5 block text-[11px] text-muted-foreground">{description}</span> : null}
       {children}
       {hint ? <span className="mt-1 block text-[11px] text-muted-foreground">{hint}</span> : null}
     </label>

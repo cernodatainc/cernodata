@@ -74,6 +74,16 @@ describe("run lifecycle", () => {
     throw new Error("No seed produced a fallback");
   });
 
+  test("retry can be limited to chosen pages, passed ones included", () => {
+    let d = ticks(startRun(doc(), T0), 400);
+    expect(d.run!.status).toBe("completed");
+    d = retryWithPreset(d, d.plan.presetOrder[0], T0 + 1000, [3, 1]);
+    expect(d.run!.attempts.at(-1)!.pages).toEqual([1, 3]);
+    d = ticks(d, 400);
+    expect(d.run!.status).toBe("completed");
+    expect(retryWithPreset(d, d.plan.presetOrder[0], T0 + 2000, [])).toBe(d);
+  });
+
   test("retry from a stopped run covers unfinished and failed pages, never passed ones", () => {
     const stopped = stopRun(ticks(startRun(doc(8), T0), 5), T0);
     const notPassed = stopped.run!.pages.filter((p) => p.status !== "passed").map((p) => p.page);

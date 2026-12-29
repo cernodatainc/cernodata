@@ -78,7 +78,7 @@ section header{display:flex;justify-content:space-between;color:#59636e;font-siz
 .box{position:absolute;overflow:hidden;font-size:9px;line-height:1.3;color:#59636e;outline:1px solid rgba(0,0,0,.08)}
 .box:hover{outline:2px solid #0d99ff;z-index:2}.box span{display:block;padding:1px 2px}
 .err{outline:2px solid #cf222e;background:rgba(207,34,46,.06)}.warn{outline:2px solid #bf8700;background:rgba(191,135,0,.06)}
-ul{list-style:none;padding:0;margin:16px 0 0}li{border:1px solid #e3e5e8;border-radius:6px;padding:10px;margin-bottom:8px}
+ul{list-style:none;padding:0;margin:16px 0 0}li{border:1px solid #e3e5e8;border-radius:2px;padding:10px;margin-bottom:8px}
 li small{color:#8c959f}li p{margin:4px 0 0}li.ignored,li.resolved{opacity:.55}
 </style></head><body>
 <main>${pages.map(page).join("")}</main>

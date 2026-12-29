@@ -1,5 +1,5 @@
 import * as React from "react";
-import { ArrowRight, Check, ChevronDown, CircleAlert, Loader2, Pause, Play, RotateCw, Square, X } from "lucide-react";
+import { Check, ChevronDown, CircleAlert, Loader2, Pause, Play, RotateCw, Square, X } from "lucide-react";
 import { PageView, bboxStyle } from "@/components/app/PageView";
 import { TopBar } from "@/components/app/TopBar";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { Tooltip } from "@/components/ui/tooltip";
 import { presetById } from "@/core/catalog";
 import { useStore } from "@/core/store";
-import { currentAttempt, docState, elementForCheck, nextPresetId, pct, runCounts, runProgress } from "@/core/simulate";
+import { docState, elementForCheck, nextPresetId, pct, runCounts, runProgress } from "@/core/simulate";
 import type { Attempt, Doc, PageResult } from "@/core/types";
 import { clock, duration } from "@/lib/format";
 import { navigate } from "@/lib/router";
@@ -19,13 +19,22 @@ import { useNow } from "@/hooks/useNow";
 
 const actions = () => useStore.getState();
 
-function RetryMenu({ doc, label, size = "sm" }: { doc: Doc; label: string; size?: "sm" | "md" }) {
+/** Arrow of the buttons that lead to the results: a 14 long shaft with a head 6 deep and 12 wide. Takes the text colour. */
+function ForwardArrow() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path d="M5 12h14M13 6l6 6-6 6" />
+    </svg>
+  );
+}
+
+function RetryMenu({ doc, label }: { doc: Doc; label: string }) {
   const suggested = nextPresetId(doc);
   const order = doc.plan.presetOrder;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
-        <Button size={size} variant="outline">
+        <Button size="sm" variant="outline">
           <RotateCw />
           {label}
           <ChevronDown className="!size-3.5 text-muted-foreground" />
@@ -47,32 +56,14 @@ function RetryMenu({ doc, label, size = "sm" }: { doc: Doc; label: string; size?
   );
 }
 
-/** One sentence on what the run is doing, shown at the top of the summary card. */
-function activity(doc: Doc): { tone: "running" | "paused" | "success" | "attention"; text: string; hint?: string } {
+/** One word on what the run is doing, shown at the top of the summary card. The numbers are in the stats below it. */
+function activity(doc: Doc): { tone: "running" | "paused" | "success" | "attention"; text: string } {
   const run = doc.run!;
-  const c = runCounts(run);
-  const att = currentAttempt(run);
-  const preset = presetById(att.presetId).name;
   if (run.status === "running") {
-    const running = run.pages.find((p) => p.status === "running");
-    const fallback = run.attempts.length > 1;
-    return {
-      tone: "running",
-      text: running ? `Reading page ${running.page} of ${c.total} with ${preset}` : `Starting ${preset}`,
-      hint: fallback ? att.reason : undefined,
-    };
+    return { tone: "running", text: run.pages.some((p) => p.status === "running") ? "Reading" : "Starting" };
   }
-  if (run.status === "stopped") {
-    const waiting = att.pages.length - att.cursor;
-    return {
-      tone: "paused",
-      text: `Stopped. ${c.scored} of ${c.total} pages scored and kept${waiting ? `, ${waiting} waiting for ${preset}` : ""}.`,
-      hint: "Resume where it stopped, retry with another preset, or change the plan.",
-    };
-  }
-  return docState(doc) === "review"
-    ? { tone: "attention", text: `Finished. ${c.failed} page${c.failed === 1 ? "" : "s"} still below target.` }
-    : { tone: "success", text: `Finished. All ${c.total} pages passed.` };
+  if (run.status === "stopped") return { tone: "paused", text: "Stopped" };
+  return { tone: docState(doc) === "review" ? "attention" : "success", text: "Finished" };
 }
 
 const ACTIVITY_ICON = {
@@ -111,56 +102,53 @@ export function EvaluatePage({ doc }: { doc: Doc }) {
               {(() => {
                 const a = activity(doc);
                 return (
-                  <div key={a.text} className="mb-4 flex items-start gap-2.5 animate-fade-in">
-                    <span key={a.tone} className="mt-0.5 animate-pop">{ACTIVITY_ICON[a.tone]}</span>
-                    <div className="min-w-0">
-                      <div className="text-[14px] font-medium">{a.text}</div>
-                      {a.hint ? <div className="text-[12px] text-muted-foreground">{a.hint}</div> : null}
-                    </div>
+                  <div key={a.text} className="mb-4 flex items-center gap-2.5 animate-fade-in">
+                    <span key={a.tone} className="animate-pop">{ACTIVITY_ICON[a.tone]}</span>
+                    <div className="text-[15px] font-medium">{a.text}</div>
                   </div>
                 );
               })()}
-              <div className="mb-3 flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
                 <Stat label="Scored" value={`${c.scored}/${c.total}`} />
                 <Stat label="Passed" value={c.passed} tone="success" />
                 <Stat label="Below target" value={c.failed} tone={c.failed ? "danger" : undefined} />
                 <Stat label="Target" value={pct(doc.plan.targetConfidence)} />
                 <Stat label="Elapsed" value={duration(elapsed)} />
-                <div className="ml-auto flex items-center gap-2">
+                {/* Same button height as at the bottom of the plan panel. */}
+                <div className="ml-auto flex items-center gap-2 [&_button]:h-9">
                   {run.status === "running" ? (
                     <Tooltip content={<span>Stop parsing <Kbd className="ml-1 border-white/20 bg-white/10 text-white">.</Kbd></span>}>
-                      <Button variant="outline" onClick={() => actions().stop(doc.id)}>
+                      <Button size="sm" variant="outline" onClick={() => actions().stop(doc.id)}>
                         <Square className="!size-3 fill-current" />
                         Stop
                       </Button>
                     </Tooltip>
                   ) : run.status === "stopped" ? (
                     <>
-                      <Button variant="ghost" onClick={() => navigate({ name: "doc", id: doc.id, step: "plan" })}>
+                      <Button size="sm" variant="ghost" onClick={() => navigate({ name: "doc", id: doc.id, step: "plan" })}>
                         Edit plan
                       </Button>
-                      <RetryMenu doc={doc} label="Retry with" size="md" />
-                      <Button onClick={() => actions().resume(doc.id)}>
+                      <RetryMenu doc={doc} label="Retry with" />
+                      <Button size="sm" variant="action" onClick={() => actions().resume(doc.id)}>
                         <Play />
                         Resume
                       </Button>
                     </>
                   ) : (
                     <>
-                      {c.failed ? <RetryMenu doc={doc} label="Retry failed pages" size="md" /> : null}
-                      <Button onClick={() => navigate({ name: "doc", id: doc.id, step: "results" })}>
+                      {c.failed ? <RetryMenu doc={doc} label="Retry failed pages" /> : null}
+                      <Button size="sm" variant="action" onClick={() => navigate({ name: "doc", id: doc.id, step: "results" })}>
                         View results
-                        <ArrowRight />
+                        <ForwardArrow />
                       </Button>
                     </>
                   )}
                 </div>
               </div>
-              <Progress
-                value={progress}
-                indeterminate={run.status === "running"}
-                tone={run.status === "stopped" ? "warning" : "default"}
-              />
+              {/* Gone once the run is finished and View results takes over. */}
+              {run.status !== "completed" ? (
+                <Progress value={progress} indeterminate={run.status === "running"} tone="success" className="mt-3 bg-[#eff1f2]" />
+              ) : null}
             </section>
 
             {/* Page grid */}
@@ -198,11 +186,11 @@ export function EvaluatePage({ doc }: { doc: Doc }) {
 function Stat({ label, value, tone }: { label: string; value: React.ReactNode; tone?: "success" | "danger" }) {
   return (
     <div>
-      <div className="text-[11px] text-muted-foreground">{label}</div>
+      <div className="text-[12px] font-medium">{label}</div>
       <div
         key={String(value)}
         className={cn(
-          "animate-fade-in font-mono text-[15px] font-medium tabular-nums",
+          "animate-fade-in font-mono text-[12px] tabular-nums",
           tone === "success" && "text-success",
           tone === "danger" && "text-danger",
         )}
@@ -256,7 +244,7 @@ function PageTile({
         pr.status === "failed" && !selected && "border-danger-border",
       )}
     >
-      <div className="relative overflow-hidden rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.06)]">
+      <div className="relative overflow-hidden rounded-md shadow-[0_0_0_1px_rgba(0,0,0,0.06)]">
         <PageViewFill doc={doc} page={pr.page}>
           {pr.status === "failed" && failedEl ? <ElementMark doc={doc} elementId={failedEl} /> : null}
         </PageViewFill>
@@ -272,7 +260,7 @@ function PageTile({
         <span className="text-[12px] text-muted-foreground">Page {pr.page}</span>
         {pr.status === "running" ? (
           <span className="flex items-center gap-1 text-[11px] font-medium">
-            <span className="size-1.5 rounded-full bg-foreground animate-pulse-dot" />
+            <span className="size-1.5 rounded-md bg-foreground animate-pulse-dot" />
             Reading
           </span>
         ) : pr.status === "pending" ? (
@@ -315,43 +303,47 @@ function failingElementId(doc: Doc, pr: PageResult): string | null {
 function ElementMark({ doc, elementId }: { doc: Doc; elementId: string }) {
   const el = doc.elements.find((e) => e.id === elementId);
   if (!el) return null;
-  return <div className="absolute rounded-[2px] border-2 border-danger bg-danger/10 animate-fade-in" style={bboxStyle(el.bbox)} />;
+  return <div className="absolute rounded-md border-2 border-danger bg-danger/10 animate-fade-in" style={bboxStyle(el.bbox)} />;
 }
+
+/** Icon and bar colour of an attempt. The icon background is a 10% tint of its symbol, as in the score pills of the pages. */
+const ATTEMPT_TONE = {
+  success: "border-success bg-success/10 text-success",
+  warning: "border-warning bg-warning/10 text-warning",
+  muted: "border-[#c7c9c9] bg-[#c7c9c9]/10 text-[#c7c9c9]",
+};
 
 function AttemptRow({ att, index, doc }: { att: Attempt; index: number; doc: Doc }) {
   const p = presetById(att.presetId);
   const running = att.status === "running" && doc.run?.status === "running";
+  const tone = att.status === "completed" ? "success" : running ? "muted" : "warning";
   const done = Math.min(att.cursor, att.pages.length);
   return (
     <li className="relative pb-5 pl-7 last:pb-0 animate-rise">
       <span className="absolute bottom-0 left-[9px] top-6 w-px bg-border [li:last-child>&]:hidden" />
-      <span
-        className={cn(
-          "absolute left-0 top-0.5 flex size-[19px] items-center justify-center rounded-full border text-[10px] font-semibold",
-          att.status === "completed" && "border-foreground bg-foreground text-white",
-          running && "border-foreground bg-surface",
-          att.status === "stopped" && "border-warning bg-warning-soft text-warning",
-          att.status === "running" && !running && "border-warning bg-warning-soft text-warning",
-        )}
-      >
+      <span className={cn("absolute left-0 top-0.5 flex size-[19px] items-center justify-center rounded-md border", ATTEMPT_TONE[tone])}>
         {att.status === "completed" ? (
           <Check className="size-3" strokeWidth={3} />
         ) : running ? (
-          <span className="size-2 rounded-full bg-foreground animate-pulse-dot" />
+          <span className="size-2 rounded-md bg-current animate-pulse-dot" />
         ) : (
           <Pause className="size-2.5" strokeWidth={3} />
         )}
       </span>
-      <div className="flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-medium">
-          {index === 0 ? "Attempt 1" : `Fallback ${index}`}: {p.name}
+      <div className="flex items-center justify-between gap-2">
+        <span className="flex min-w-0 items-center gap-2 text-[13px] font-medium">
+          <span className="shrink-0">{index === 0 ? "Attempt 1" : `Fallback ${index}`}</span>
+          {/* Same name plate as in the recommended plan. */}
+          <span className="flex h-[22px] min-w-0 items-center rounded-md border border-border-strong px-2">
+            <span className="truncate">{p.name}</span>
+          </span>
         </span>
-        <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+        <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
           {done}/{att.pages.length}
         </span>
       </div>
-      <p className="mt-0.5 text-[12px] leading-snug text-muted-foreground">{att.reason}</p>
-      <Progress value={att.pages.length ? done / att.pages.length : 0} className="mt-2 h-[3px]" tone={att.status === "stopped" ? "warning" : "default"} />
+      <p className="mt-1.5 text-[12px] leading-snug text-muted-foreground">{att.reason}</p>
+      <Progress value={att.pages.length ? done / att.pages.length : 0} className="mt-2 h-[3px]" tone={tone} />
     </li>
   );
 }
@@ -360,7 +352,7 @@ function Section({ title, children, right }: { title: string; children: React.Re
   return (
     <section className="border-b border-border px-5 py-4 last:border-b-0">
       <div className="mb-3 flex items-center justify-between">
-        <h3 className="text-[12px] font-medium uppercase tracking-[0.06em] text-muted-foreground">{title}</h3>
+        <h3 className="text-[14px] font-medium">{title}</h3>
         {right}
       </div>
       {children}
@@ -395,7 +387,7 @@ function RunOverview({ doc }: { doc: Doc }) {
                 <li key={c.id} className="text-[13px]">
                   <div className="flex items-center justify-between gap-2">
                     <span className="flex items-center gap-2">
-                      <span className={cn("size-1.5 rounded-full", failed ? "bg-danger" : results.length ? "bg-success" : "bg-border-strong")} />
+                      <span className={cn("size-1.5 rounded-md", failed ? "bg-danger" : results.length ? "bg-success" : "bg-border-strong")} />
                       {c.name}
                     </span>
                     <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
@@ -416,7 +408,7 @@ function RunOverview({ doc }: { doc: Doc }) {
               <li key={e.id} className="flex items-start gap-2 text-[13px]">
                 <span className="mt-0.5">
                   {!r ? (
-                    <span className="block size-3.5 rounded-full border border-dashed border-border-strong" />
+                    <span className="block size-3.5 rounded-md border border-dashed border-border-strong" />
                   ) : r.passed ? (
                     <Check className="size-3.5 text-success animate-pop" strokeWidth={2.5} />
                   ) : (
@@ -473,7 +465,7 @@ function PageDetail({ doc, pr, onClose }: { doc: Doc; pr: PageResult; onClose: (
       </div>
 
       <div className="border-b border-border bg-background px-5 py-4">
-        <div className="mx-auto w-[220px] overflow-hidden rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_6px_16px_-10px_rgba(0,0,0,0.25)]">
+        <div className="mx-auto w-[220px] overflow-hidden rounded-md shadow-[0_0_0_1px_rgba(0,0,0,0.08),0_6px_16px_-10px_rgba(0,0,0,0.25)]">
           <PageView doc={doc} page={pr.page} width={220}>
             {pr.status === "failed" && failedEl ? <ElementMark doc={doc} elementId={failedEl} /> : null}
           </PageView>
@@ -487,20 +479,20 @@ function PageDetail({ doc, pr, onClose }: { doc: Doc; pr: PageResult; onClose: (
       ) : (
         <>
           <Section title="Confidence">
-            <div className="relative mb-1 h-1.5 rounded-full bg-active">
-              <div
-                className={cn("h-full rounded-full transition-[width] duration-500", pr.status === "passed" ? "bg-success" : "bg-danger")}
-                style={{ width: `${pr.score * 100}%` }}
-              />
-              <Tooltip content={`Target ${pct(target)}`}>
-                <span className="absolute -top-1 h-3.5 w-0.5 rounded-full bg-foreground" style={{ left: `${target * 100}%` }} />
-              </Tooltip>
-            </div>
-            <p className="text-[12px] text-muted-foreground">
+            <p className="mb-3 text-[12px] text-muted-foreground">
               {pr.status === "passed"
                 ? `${pct(pr.score)} meets the ${pct(target)} target.`
                 : `${pct(pr.score)} is below the ${pct(target)} target.`}
             </p>
+            <div className="relative mb-1 h-1.5 rounded-md bg-active">
+              <div
+                className={cn("h-full rounded-md transition-[width] duration-500", pr.status === "passed" ? "bg-success" : "bg-danger")}
+                style={{ width: `${pr.score * 100}%` }}
+              />
+              <Tooltip content={`Target ${pct(target)}`}>
+                <span className="absolute -top-1 h-3.5 w-0.5 rounded-md bg-foreground" style={{ left: `${target * 100}%` }} />
+              </Tooltip>
+            </div>
           </Section>
 
           <Section title="Why">
@@ -535,12 +527,13 @@ function PageDetail({ doc, pr, onClose }: { doc: Doc; pr: PageResult; onClose: (
           {done ? (
             <div className="px-5 py-4">
               <Button
-                variant="outline"
-                className="w-full"
+                size="sm"
+                variant="action"
+                className="h-9 w-full"
                 onClick={() => navigate({ name: "doc", id: doc.id, step: "results", page: pr.page })}
               >
                 Open in results
-                <ArrowRight />
+                <ForwardArrow />
               </Button>
             </div>
           ) : null}

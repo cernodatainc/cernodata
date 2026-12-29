@@ -7,7 +7,7 @@ export function Switch({ className, ...props }: React.ComponentProps<typeof S.Ro
     <S.Root
       data-slot="switch"
       className={cn(
-        "peer inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border border-transparent bg-border-strong transition-colors duration-200 data-[state=checked]:bg-foreground disabled:opacity-50",
+        "peer inline-flex h-[18px] w-8 shrink-0 items-center rounded-full border border-transparent bg-border-strong transition-colors duration-200 data-[state=checked]:bg-control disabled:opacity-50",
         className,
       )}
       {...props}

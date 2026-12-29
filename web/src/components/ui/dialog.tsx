@@ -10,6 +10,8 @@ export function Dialog({
   description,
   children,
   footer,
+  header,
+  keepOpen = false,
   side = false,
   className,
 }: {
@@ -19,6 +21,10 @@ export function Dialog({
   description?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  /** Shown left of the close button in place of the title, which stays for screen readers. */
+  header?: React.ReactNode;
+  /** Only the close button closes it, for example while there are unsaved changes. */
+  keepOpen?: boolean;
   /** Slide in from the right instead of centering. */
   side?: boolean;
   className?: string;
@@ -28,6 +34,8 @@ export function Dialog({
       <D.Portal>
         <D.Overlay className="fixed inset-0 z-50 bg-black/20 animate-fade-in" />
         <D.Content
+          onEscapeKeyDown={(e) => keepOpen && e.preventDefault()}
+          onInteractOutside={(e) => keepOpen && e.preventDefault()}
           className={cn(
             "fixed z-50 flex flex-col bg-surface shadow-[0_24px_64px_-24px_rgba(0,0,0,0.35)] outline-none",
             side
@@ -36,8 +44,9 @@ export function Dialog({
             className,
           )}
         >
-          <div className="flex items-start gap-3 border-b border-border px-5 py-4">
-            <div className="min-w-0 flex-1">
+          <div className={cn("flex gap-3 border-b border-border px-5", header ? "h-12 shrink-0 items-center" : "items-start py-4")}>
+            {header}
+            <div className={header ? "sr-only" : "min-w-0 flex-1"}>
               <D.Title className="text-[15px] font-semibold">{title}</D.Title>
               {description ? <D.Description className="mt-0.5 text-[12px] text-muted-foreground">{description}</D.Description> : <D.Description className="sr-only">{title}</D.Description>}
             </div>

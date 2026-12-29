@@ -1,8 +1,8 @@
 import * as React from "react";
-import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Copy, Loader2, Lock, Minus, Play, Plug, Plus, RotateCcw } from "lucide-react";
-import { PageView } from "@/components/app/PageView";
+import { ArrowDown, ArrowUp, ArrowUpToLine, ChevronDown, Copy, Ellipsis, FileText, Loader2, Lock, Minus, Play, Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Hint } from "@/components/app/Hint";
+import { SharpIcon } from "@/components/app/Stepper";
 import { TopBar } from "@/components/app/TopBar";
 import { CustomPresetDialog } from "@/components/plan/CustomPresetDialog";
 import { Expectations } from "@/components/plan/Expectations";
@@ -10,7 +10,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapse } from "@/components/ui/collapse";
-import { Segmented } from "@/components/ui/segmented";
+import { RadioCards } from "@/components/ui/radio-cards";
 import { Select } from "@/components/ui/select";
 import { Slider } from "@/components/ui/slider";
 import { Switch } from "@/components/ui/switch";
@@ -25,38 +25,54 @@ import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 import { useFlip } from "@/hooks/useFlip";
 
+/** "report.pdf" -> "PDF"; empty when the name has no extension. */
+const fileType = (name: string) => /\.([a-z0-9]+)$/i.exec(name)?.[1].toUpperCase() ?? "";
+
 const go = (doc: Doc, step: "evaluate" | "results") => navigate({ name: "doc", id: doc.id, step });
 
-/** The buttons that move the document forward from the plan, shown in the top bar. */
+/** Solid two-pin plug inside a ring formed by its own cord. */
+function PlugIcon(props: React.ComponentProps<"svg">) {
+  return (
+    <SharpIcon {...props}>
+      <path d="M9 21.5A10 10 0 1 1 22 12c0 5-3.5 9.5-7 9.5-2.2 0-3-2.5-3-6" />
+      <path d="M9 5h1.8v3H9zM13.2 5H15v3h-1.8zM7.5 9h9v3.5L13.7 16h-3.4l-2.8-3.5z" fill="currentColor" stroke="none" />
+    </SharpIcon>
+  );
+}
+
+/** Border and background of the Plan, Evaluate and Results buttons; hover and press come from "toolbar". */
+const SECONDARY = "border border-border bg-surface";
+
+/** The buttons that move the document forward from the plan, shown at the bottom of the plan panel. */
 function PlanActions({ doc, start, resume }: { doc: Doc; start: () => void; resume: () => void }) {
   switch (docState(doc)) {
     case "reading":
       return (
-        <Button size="sm" disabled>
+        <Button size="sm" variant="action" disabled>
           <Loader2 className="animate-spin" />
           Reading file
         </Button>
       );
     case "draft":
       return (
-        <Button size="sm" onClick={start}>
+        <Button size="sm" variant="action" onClick={start}>
           <Play />
           Start parsing
         </Button>
       );
     case "running":
       return (
-        <Button size="sm" variant="outline" onClick={() => go(doc, "evaluate")}>
+        <Button size="sm" variant="toolbar" className={SECONDARY} onClick={() => go(doc, "evaluate")}>
           View progress
         </Button>
       );
     case "stopped":
       return (
         <>
-          <Button size="sm" variant="ghost" onClick={start}>
+          <Button size="sm" variant="toolbar" className={SECONDARY} onClick={start}>
             Start over
           </Button>
-          <Button size="sm" onClick={resume}>
+          <Button size="sm" variant="action" onClick={resume}>
             <Play />
             Resume
           </Button>
@@ -65,10 +81,10 @@ function PlanActions({ doc, start, resume }: { doc: Doc; start: () => void; resu
     case "outdated":
       return (
         <>
-          <Button size="sm" variant="ghost" onClick={() => useStore.getState().discardPlanChanges(doc.id)}>
+          <Button size="sm" variant="toolbar" className={SECONDARY} onClick={() => useStore.getState().discardPlanChanges(doc.id)}>
             Discard changes
           </Button>
-          <Button size="sm" onClick={start}>
+          <Button size="sm" variant="action" onClick={start}>
             <Play />
             Re-run
           </Button>
@@ -76,7 +92,7 @@ function PlanActions({ doc, start, resume }: { doc: Doc; start: () => void; resu
       );
     default:
       return (
-        <Button size="sm" onClick={() => go(doc, "results")}>
+        <Button size="sm" variant="action" onClick={() => go(doc, "results")}>
           View results
         </Button>
       );
@@ -124,21 +140,12 @@ export function PlanPage({ doc }: { doc: Doc }) {
   };
 
   const p = doc.plan;
-  const enabledChecks = p.checks.filter((c) => c.enabled).length;
 
   return (
     <>
       <TopBar doc={doc} step="plan" />
       <main className="flex-1 overflow-auto">
         <div className="mx-auto max-w-6xl px-6 pb-16 pt-10">
-          <div className="mb-8 animate-rise">
-            <p className="mb-1 text-[12px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Step 1 of 3</p>
-            <h1 className="text-[22px] font-semibold tracking-[-0.01em]">How should we parse this document?</h1>
-            <p className="mt-1 text-muted-foreground">
-              We guessed the settings from the file name. Change anything that is wrong; the plan updates as you go.
-            </p>
-          </div>
-
           {!doc.run ? (
             <Hint id="plan-first" className="mb-6">
               Check the document type and language, then press <span className="font-medium">Start parsing</span> under the plan on the right. You can stop at any time and come back here.
@@ -155,19 +162,34 @@ export function PlanPage({ doc }: { doc: Doc }) {
           <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_420px]">
           <fieldset disabled={locked} className="min-w-0 space-y-5">
             {/* Document profile */}
-            <section className="rounded-lg border border-border bg-surface animate-rise" style={{ animationDelay: "40ms" }}>
-              <div className="flex items-center gap-4 border-b border-border px-5 py-4">
-                <div className="h-[57px] w-10 shrink-0 overflow-hidden rounded-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.08)]">
-                  {doc.pageCount ? <PageView doc={doc} page={1} width={40} quality="thumb" /> : <div className="size-full animate-pulse bg-active" />}
+            <section className="@container/profile rounded-lg border border-border bg-surface animate-rise" style={{ animationDelay: "40ms" }}>
+              <div className="border-b border-border px-5 py-4">
+                {/* gap-6 is the buffer: the description wraps 24px before the button. */}
+                <div className="flex items-start gap-6">
+                  <div className="min-w-0 flex-1">
+                    <div className="text-[15px] font-medium">Document profile</div>
+                    <div className="mt-1 text-[12px] text-muted-foreground">We guessed the settings from the file name. Change anything that is wrong. The plan updates as you go.</div>
+                  </div>
+                  <CopyPlanMenu doc={doc} disabled={locked} />
                 </div>
-                <div className="min-w-0 flex-1">
-                  <div className="truncate font-medium">{doc.name}</div>
-                  <div className="truncate text-[12px] text-muted-foreground">
-                    {doc.pageCount ? `${doc.pageCount} pages` : "Reading pages"}  /  {formatBytes(doc.sizeBytes)}
-                    {doc.path ? `  /  ${doc.path}` : ""}
+              </div>
+              <div className="px-5 pt-5">
+                <div className="flex items-center gap-3 rounded-md border border-border px-3 py-2.5">
+                  <FileText className="size-4 shrink-0" />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-[13px] font-medium">{doc.name}</div>
+                    <div className="truncate text-[12px] text-muted-foreground">
+                      {[
+                        fileType(doc.name),
+                        formatBytes(doc.sizeBytes),
+                        doc.pageCount ? `${doc.pageCount} ${doc.pageCount === 1 ? "page" : "pages"}` : "Reading pages",
+                        doc.path,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
                   </div>
                 </div>
-                <CopyPlanMenu doc={doc} disabled={locked} />
               </div>
               <div className="grid gap-x-6 gap-y-5 px-5 py-5 sm:grid-cols-2">
                 <Field label="Document type">
@@ -189,15 +211,17 @@ export function PlanPage({ doc }: { doc: Doc }) {
                   />
                 </Field>
                 <Field label="Priority" className="sm:col-span-2">
-                  <Segmented
-                    className="w-full"
+                  {/* 638px inside the 1px borders is a 640px wide panel. */}
+                  <RadioCards
+                    aria-label="Priority"
+                    className="@min-[638px]/profile:grid-cols-3"
                     value={p.profile.priority}
                     onChange={(v) => s.updateProfile(id, { priority: v })}
                     disabled={locked}
                     options={[
-                      { value: "speed", label: "Speed" },
-                      { value: "balanced", label: "Balanced" },
-                      { value: "precision", label: "Precision" },
+                      { value: "speed", label: "Speed", description: "Fast parsers first. Best for clean PDFs." },
+                      { value: "balanced", label: "Balanced", description: "Good accuracy without a long wait" },
+                      { value: "precision", label: "Precision", description: "Most accurate parsers first. Best for scans." },
                     ]}
                   />
                 </Field>
@@ -226,24 +250,25 @@ export function PlanPage({ doc }: { doc: Doc }) {
               <button
                 type="button"
                 onClick={() => setTuneOpen((v) => !v)}
-                className="flex w-full items-center gap-3 px-5 py-4 text-left"
+                className="flex w-full items-start gap-6 px-5 py-4 text-left"
                 aria-expanded={tuneOpen}
               >
-                <span className="flex-1">
-                  <span className="block font-medium">Tune quality checks</span>
-                  <span className="block text-[12px] text-muted-foreground">
-                    Target {pct(p.targetConfidence)}  /  {enabledChecks} checks  /  {p.expectations.length} expectations
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[15px] font-medium">Quality checks</span>
+                  <span className="mt-1 block text-[12px] text-muted-foreground">
+                    Choose what to check and how strict to be. Each page gets a confidence score based on the checks you turn on.
                   </span>
                 </span>
-                <ChevronDown className={cn("size-4 text-muted-foreground transition-transform duration-300", tuneOpen && "rotate-180")} />
+                <ChevronDown className={cn("mt-[3px] size-4 shrink-0 text-muted-foreground transition-transform duration-300", tuneOpen && "rotate-180")} />
               </button>
               <Collapse open={tuneOpen}>
                 <div className="space-y-6 border-t border-border px-5 py-5">
                   <div>
-                    <div className="mb-2 flex items-baseline justify-between">
-                      <span className="text-[13px] font-medium">Accept a page at</span>
+                    <div className="flex items-baseline justify-between">
+                      <span className="text-[12px] font-medium">Confidence target</span>
                       <span className="font-mono text-[13px] tabular-nums">{pct(p.targetConfidence)}</span>
                     </div>
+                    <p className="mb-2 text-[12px] text-muted-foreground">Pages that score lower are retried with the next preset.</p>
                     <Slider
                       value={[Math.round(p.targetConfidence * 100)]}
                       min={50}
@@ -251,11 +276,8 @@ export function PlanPage({ doc }: { doc: Doc }) {
                       step={1}
                       onValueChange={([v]) => s.setTarget(id, v / 100)}
                       disabled={locked}
-                      aria-label="Target confidence"
+                      aria-label="Confidence target"
                     />
-                    <p className="mt-1.5 text-[12px] text-muted-foreground">
-                      Pages below this confidence trigger a fallback to the next preset.
-                    </p>
                   </div>
 
                   <div>
@@ -306,7 +328,7 @@ export function PlanPage({ doc }: { doc: Doc }) {
 function Field({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
     <div className={className}>
-      <div className="mb-1.5 text-[12px] font-medium text-muted-foreground">{label}</div>
+      <div className="mb-1.5 text-[12px] font-medium">{label}</div>
       {children}
     </div>
   );
@@ -320,17 +342,27 @@ function PresetList({ doc, locked, actions }: { doc: Doc; locked: boolean; actio
   const excluded = allPresets().filter((x) => !p.presetOrder.includes(x.id) && (!p.profile.offlineOnly || x.offline));
   return (
     <section className="rounded-lg border border-border bg-surface animate-rise" style={{ animationDelay: "80ms" }}>
-      <div className="px-5 pt-4">
-        <div className="flex items-center justify-between gap-3">
-          <div className="font-medium">Recommended plan</div>
-          {p.customOrder ? (
-            <Button variant="ghost" size="sm" className="-mr-2" onClick={() => s.resetRanking(doc.id)} disabled={locked}>
+      <div className="border-b border-border px-5 py-4">
+        {/* Same 24px buffer as in Document profile. */}
+        <div className="flex items-start gap-6">
+          <div className="min-w-0 flex-1">
+            <div className="text-[15px] font-medium">Recommended plan</div>
+            <div className="mt-1 text-[12px] text-muted-foreground">Ordered to match your choices and tried top to bottom. You can reorder presets or add more.</div>
+          </div>
+          {/* Always shown; there is nothing to restore until the order was changed by hand. */}
+          <Tooltip content="Use recommended">
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="-my-px size-6 shrink-0"
+              aria-label="Use recommended"
+              onClick={() => s.resetRanking(doc.id)}
+              disabled={locked || !p.customOrder}
+            >
               <RotateCcw />
-              Use recommended
             </Button>
-          ) : null}
+          </Tooltip>
         </div>
-        <div className="text-[12px] text-muted-foreground">Tried top to bottom. A preset only runs on pages the one above could not handle.</div>
         <CustomPresetDialog
           open={connect}
           onOpenChange={setConnect}
@@ -339,70 +371,37 @@ function PresetList({ doc, locked, actions }: { doc: Doc; locked: boolean; actio
           }}
         />
       </div>
-      <ol ref={flipRef} className="mt-3 px-2 pb-2">
+      <ol ref={flipRef} className="space-y-2 px-5 py-5">
         {p.presetOrder.map((pid, i) => {
           const preset = presetById(pid);
           return (
             <li
               key={pid}
               data-flip-id={pid}
-              className="group relative flex items-start gap-3 rounded-md px-3 py-3 transition-colors hover:bg-surface-muted"
+              className="flex items-start gap-3 rounded-md border border-border bg-surface px-3 py-3 transition-colors hover:bg-surface-muted"
             >
-              <span
-                className={cn(
-                  "mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold",
-                  i === 0 ? "bg-foreground text-white" : "border border-border-strong text-muted-foreground",
-                )}
-              >
-                {i + 1}
-              </span>
+              {/* gap-3 is the buffer: text wraps 12px, half a button, before the More button. */}
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2 text-[13px] font-medium">
-                  {preset.name}
+                {/* The number and the name plate share one height, 22px. */}
+                <div className="flex items-center gap-2">
+                  <span className="flex size-[22px] shrink-0 items-center justify-center rounded-full border border-border-strong text-[12px] font-medium tabular-nums">
+                    {i + 1}
+                  </span>
+                  {/* No background of its own, so it always matches the card, also on hover. */}
+                  <span className="flex h-[22px] min-w-0 items-center rounded-md border border-border-strong px-2 text-[13px] font-medium">
+                    <span className="truncate">{preset.name}</span>
+                  </span>
                   {preset.custom ? <Badge>Custom</Badge> : null}
                 </div>
-                <p className="mt-0.5 text-[12px] text-muted-foreground">{p.presetWhy[pid] ?? preset.description}</p>
+                <p className="mt-2 text-[12px] text-muted-foreground">{p.presetWhy[pid] ?? preset.description}</p>
               </div>
-              <div className="pointer-events-none absolute right-2 top-2 flex items-center gap-0.5 rounded-md bg-surface-muted opacity-0 transition-opacity group-focus-within:pointer-events-auto group-focus-within:opacity-100 group-hover:pointer-events-auto group-hover:opacity-100">
-                <Tooltip content="Try this one first">
-                  <Button variant="ghost" size="icon-sm" aria-label="Try first" disabled={locked || i === 0} onClick={() => s.makePrimary(doc.id, pid)}>
-                    <ArrowUpToLine />
-                  </Button>
-                </Tooltip>
-                <Tooltip content="Move up">
-                  <Button variant="ghost" size="icon-sm" aria-label="Move up" disabled={locked || i === 0} onClick={() => s.movePreset(doc.id, pid, -1)}>
-                    <ArrowUp />
-                  </Button>
-                </Tooltip>
-                <Tooltip content="Move down">
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Move down"
-                    disabled={locked || i === p.presetOrder.length - 1}
-                    onClick={() => s.movePreset(doc.id, pid, 1)}
-                  >
-                    <ArrowDown />
-                  </Button>
-                </Tooltip>
-                <Tooltip content={p.presetOrder.length === 1 ? "A plan needs at least one preset" : "Remove from plan"}>
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label="Remove from plan"
-                    disabled={locked || p.presetOrder.length === 1}
-                    onClick={() => s.togglePreset(doc.id, pid)}
-                  >
-                    <Minus />
-                  </Button>
-                </Tooltip>
-              </div>
+              <PresetMenu doc={doc} presetId={pid} index={i} disabled={locked} />
             </li>
           );
         })}
       </ol>
       <div className="flex flex-wrap items-center gap-2 border-t border-border px-5 py-3">
-          {excluded.length ? <span className="text-[12px] text-muted-foreground">Not in plan:</span> : null}
+          {excluded.length ? <span className="text-[12px] font-medium">Add to plan:</span> : null}
           {excluded.map((x) => (
             <button
               key={x.id}
@@ -419,14 +418,72 @@ function PresetList({ doc, locked, actions }: { doc: Doc; locked: boolean; actio
             type="button"
             disabled={locked}
             onClick={() => setConnect(true)}
-            className="inline-flex items-center gap-1 rounded-md border border-dashed border-border-strong px-2 py-0.5 text-[12px] text-muted-foreground transition-all hover:border-foreground/40 hover:text-foreground active:scale-95 disabled:opacity-50"
+            className="inline-flex h-6 items-center gap-1 rounded-md border border-dashed border-border-strong px-2 text-[12px] text-muted-foreground transition-all hover:border-foreground/40 hover:text-foreground active:scale-95 disabled:opacity-50"
           >
-            <Plug className="size-3" />
-            Your own OCR
+            <PlugIcon className="size-4 shrink-0" aria-hidden />
+            Add parser
           </button>
         </div>
+      <dl className="space-y-2 border-t border-border px-5 py-4 text-[13px]">
+        {[
+          { name: "Target", value: pct(p.targetConfidence) },
+          { name: "Checks", value: p.checks.filter((c) => c.enabled).length },
+          { name: "Expectations", value: p.expectations.length },
+        ].map((row) => (
+          <div key={row.name} className="flex items-center justify-between gap-4">
+            <dt className="text-[12px] font-medium">{row.name}</dt>
+            <dd className="tabular-nums">{row.value}</dd>
+          </div>
+        ))}
+      </dl>
       <div className="flex gap-2 border-t border-border bg-surface-muted/50 px-5 py-4 [&>button]:h-9 [&>button]:flex-1">{actions}</div>
     </section>
+  );
+}
+
+/** The "More" menu of one preset: order and removal. */
+function PresetMenu({ doc, presetId, index, disabled }: { doc: Doc; presetId: string; index: number; disabled: boolean }) {
+  const s = useStore.getState();
+  const count = doc.plan.presetOrder.length;
+  return (
+    <DropdownMenu>
+      <Tooltip content="More">
+        <DropdownMenuTrigger asChild>
+          {/* The negative margins keep the button from making the row taller. */}
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            className="-my-px -mr-1 size-6 shrink-0"
+            aria-label="More"
+            disabled={disabled}
+            onFocus={(e) => {
+              // Same as in CopyPlanMenu: no tooltip when focus returns after a mouse click.
+              if (!e.currentTarget.matches(":focus-visible")) e.preventDefault();
+            }}
+          >
+            <Ellipsis />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent align="end">
+        <DropdownMenuItem disabled={index === 0} onSelect={() => s.makePrimary(doc.id, presetId)}>
+          <ArrowUpToLine />
+          Try this one first
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={index === 0} onSelect={() => s.movePreset(doc.id, presetId, -1)}>
+          <ArrowUp />
+          Move up
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={index === count - 1} onSelect={() => s.movePreset(doc.id, presetId, 1)}>
+          <ArrowDown />
+          Move down
+        </DropdownMenuItem>
+        <DropdownMenuItem disabled={count === 1} onSelect={() => s.togglePreset(doc.id, presetId)}>
+          <Minus />
+          Remove from plan
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -438,13 +495,25 @@ function CopyPlanMenu({ doc, disabled }: { doc: Doc; disabled: boolean }) {
   if (!others.length) return null;
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger asChild>
-        <Button variant="ghost" size="sm" disabled={disabled}>
-          <Copy />
-          Copy plan from
-          <ChevronDown className="!size-3.5 text-muted-foreground" />
-        </Button>
-      </DropdownMenuTrigger>
+      <Tooltip content="Copy plan from">
+        <DropdownMenuTrigger asChild>
+          {/* The negative margins keep the button from making the header taller. */}
+          <Button
+            variant="ghost"
+            size="sm"
+            className="-my-px h-6 shrink-0 gap-0.5 px-1.5"
+            aria-label="Copy plan from"
+            disabled={disabled}
+            onFocus={(e) => {
+              // Closing the menu returns focus here; without this the tooltip would pop up after a mouse click.
+              if (!e.currentTarget.matches(":focus-visible")) e.preventDefault();
+            }}
+          >
+            <Copy className="!size-3.5" />
+            <ChevronDown className="!size-3 text-muted-foreground" />
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
       <DropdownMenuContent align="end" className="w-72">
         <DropdownMenuLabel>Use the plan of an earlier run</DropdownMenuLabel>
         {others.map((d) => (

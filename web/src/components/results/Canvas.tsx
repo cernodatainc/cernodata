@@ -19,7 +19,7 @@ import { PageView, bboxStyle } from "@/components/app/PageView";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
-  DropdownMenuCheckItem,
+  DropdownMenuCheckboxItem,
   DropdownMenuContent,
   DropdownMenuLabel,
   DropdownMenuSeparator,
@@ -183,7 +183,7 @@ export function Canvas({
         <div className="flex min-h-full justify-center pb-24 pl-10 pr-20 pt-8">
           {size.width > 0 ? (
             <div key={sel.page} className="h-fit animate-fade-in">
-              <PageView doc={doc} page={sel.page} width={width} className="shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_32px_-20px_rgba(0,0,0,0.3)]">
+              <PageView doc={doc} page={sel.page} width={width} className="rounded-md shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_12px_32px_-20px_rgba(0,0,0,0.3)]">
                 <div
                   ref={overlayRef}
                   className={cn("absolute inset-0", tool === "section" && "cursor-crosshair")}
@@ -221,7 +221,7 @@ export function Canvas({
                             if (interactive) onElement(el, e.shiftKey);
                           }}
                           className={cn(
-                            "absolute rounded-[2px] transition-colors",
+                            "absolute rounded-md transition-colors",
                             interactive ? "hover:bg-accent/[0.06] hover:outline hover:outline-1 hover:outline-accent/40" : "pointer-events-none",
                           )}
                           style={bboxStyle(el.bbox)}
@@ -240,7 +240,7 @@ export function Canvas({
                           if (interactive && !drag?.moved) onElement(el, e.shiftKey);
                         }}
                         className={cn(
-                          "group/el absolute rounded-[2px] transition-[background-color,box-shadow,border-color] duration-200",
+                          "group/el absolute rounded-md transition-[background-color,box-shadow,border-color] duration-200",
                           interactive ? "cursor-pointer" : "pointer-events-none",
                           selected && !el.locked && interactive && "cursor-move",
                           outlined && !issue && !dk && "border border-foreground/25 bg-foreground/[0.02]",
@@ -256,7 +256,7 @@ export function Canvas({
                       >
                         <span
                           className={cn(
-                            "pointer-events-none absolute -top-[18px] left-0 whitespace-nowrap rounded-[2px] px-1 text-[10px] font-medium leading-4 transition-opacity",
+                            "pointer-events-none absolute -top-[18px] left-0 whitespace-nowrap rounded-md px-1 text-[10px] font-medium leading-4 transition-opacity",
                             selected
                               ? "bg-accent text-white"
                               : second
@@ -275,7 +275,7 @@ export function Canvas({
                               <span
                                 key={h}
                                 onPointerDown={(e) => beginDrag(e, el, h)}
-                                className={cn("absolute size-2 rounded-[1px] border border-accent bg-white", HANDLE_POS[h])}
+                                className={cn("absolute size-2 rounded-md border border-accent bg-white", HANDLE_POS[h])}
                               />
                             ))
                           : null}
@@ -286,10 +286,10 @@ export function Canvas({
                   {diff
                     .filter((d) => d.kind === "removed")
                     .map((d) => (
-                      <div key={`rm-${d.el.id}`} className={cn("pointer-events-none absolute rounded-[2px]", DIFF_STYLE.removed)} style={bboxStyle(d.el.bbox)} />
+                      <div key={`rm-${d.el.id}`} className={cn("pointer-events-none absolute rounded-md", DIFF_STYLE.removed)} style={bboxStyle(d.el.bbox)} />
                     ))}
 
-                  {draw ? <div className="pointer-events-none absolute border-2 border-dashed border-accent bg-accent/[0.06]" style={bboxStyle(draw.box, 0)} /> : null}
+                  {draw ? <div className="pointer-events-none absolute rounded-md border-2 border-dashed border-accent bg-accent/[0.06]" style={bboxStyle(draw.box, 0)} /> : null}
 
                   {pageIssueNoElement ? <div className="pointer-events-none absolute inset-0 border-2 border-warning/70" /> : null}
                   {busy ? (
@@ -316,7 +316,7 @@ export function Canvas({
       ) : null}
 
       {view.diff ? (
-        <div className="absolute bottom-5 left-5 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-1.5 text-[11px] shadow-[0_8px_24px_-14px_rgba(0,0,0,0.3)] animate-fade-in">
+        <div className="absolute bottom-16 left-5 flex items-center gap-3 rounded-md border border-border bg-surface px-3 py-1.5 text-[11px] shadow-[0_8px_24px_-14px_rgba(0,0,0,0.3)] animate-fade-in">
           <span className="font-medium">Compared with raw parse</span>
           <Legend className="border-success" label={`${diff.filter((d) => d.kind === "added").length} added`} />
           <Legend className="border-warning" label={`${diff.filter((d) => d.kind === "changed").length} changed`} />
@@ -374,7 +374,7 @@ export function Canvas({
 function SectionScan({ bbox }: { bbox?: BBox }) {
   if (!bbox) return null;
   return (
-    <div className="absolute overflow-hidden bg-white/30 outline outline-2 outline-foreground/60" style={bboxStyle(bbox, 0)}>
+    <div className="absolute overflow-hidden rounded-md bg-white/30 outline outline-2 outline-foreground/60" style={bboxStyle(bbox, 0)}>
       <div className="absolute inset-x-0 h-1/2 animate-scan border-b-2 border-foreground/70 bg-linear-to-b from-transparent to-foreground/10" />
     </div>
   );
@@ -382,30 +382,36 @@ function SectionScan({ bbox }: { bbox?: BBox }) {
 
 const Legend = ({ className, label }: { className: string; label: string }) => (
   <span className="flex items-center gap-1.5 text-muted-foreground">
-    <span className={cn("size-2.5 rounded-[2px] border-2", className)} />
+    <span className={cn("size-2.5 rounded-md border-2", className)} />
     {label}
   </span>
 );
 
+const ACTIVE_STYLE = {
+  dark: "bg-foreground text-white hover:bg-foreground/90 hover:text-white",
+  /** The current tool; same green as View results, and it stays that way on hover. */
+  action: "bg-action text-white hover:bg-action hover:text-white",
+};
+
 function RailButton({
   label,
-  shortcut,
   active,
+  activeTone = "dark",
   disabled,
   onClick,
   children,
   badge,
 }: {
   label: string;
-  shortcut?: string;
   active?: boolean;
+  activeTone?: keyof typeof ACTIVE_STYLE;
   disabled?: boolean;
   onClick: () => void;
   children: React.ReactNode;
   badge?: number;
 }) {
   return (
-    <Tooltip content={shortcut ? `${label}  (${shortcut})` : label} side="left">
+    <Tooltip content={label} side="left">
       <Button
         variant="ghost"
         size="icon-sm"
@@ -413,14 +419,36 @@ function RailButton({
         aria-pressed={active}
         disabled={disabled}
         onClick={onClick}
-        className={cn("relative", active && "bg-foreground text-white hover:bg-foreground/90 hover:text-white")}
+        className={cn("relative", active && ACTIVE_STYLE[activeTone])}
       >
         {children}
         {badge ? (
-          <span className="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-full bg-warning px-0.5 text-center font-mono text-[9px] leading-3.5 text-white">{badge}</span>
+          <span className="absolute -right-0.5 -top-0.5 min-w-3.5 rounded-md bg-warning px-0.5 text-center font-mono text-[9px] leading-3.5 text-white">{badge}</span>
         ) : null}
       </Button>
     </Tooltip>
+  );
+}
+
+/** Rail button that opens a list on click. The small arrow tells it apart from the plain buttons. */
+function RailMenu({ label, icon, children }: { label: string; icon: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <DropdownMenu>
+      <Tooltip content={label} side="left">
+        <DropdownMenuTrigger asChild>
+          <Button variant="ghost" size="icon-sm" aria-label={label} className="relative">
+            {icon}
+            {/* Out of the flow, so the icon stays in line with the other buttons. */}
+            <svg viewBox="0 0 5 3" aria-hidden className="absolute left-[22px] top-1/2 !h-[3px] !w-[5px] -translate-y-1/2 fill-current">
+              <path d="M0 0h5L2.5 3z" />
+            </svg>
+          </Button>
+        </DropdownMenuTrigger>
+      </Tooltip>
+      <DropdownMenuContent side="left" align="start" className="w-48">
+        {children}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -450,53 +478,36 @@ function ToolRail({
   const filtered = view.kinds.length < ELEMENT_KINDS.length;
   return (
     <div className="absolute right-4 top-4 flex flex-col items-center gap-0.5 rounded-lg border border-border bg-surface p-1 shadow-[0_8px_24px_-14px_rgba(0,0,0,0.3)]">
-      <RailButton label="Select and move" shortcut="V" active={tool === "select"} onClick={() => setTool("select")}>
+      <RailButton label="Select and move" active={tool === "select"} activeTone="action" onClick={() => setTool("select")}>
         <MousePointer2 />
       </RailButton>
-      <RailButton label="Add section" shortcut="S" active={tool === "section"} onClick={() => setTool(tool === "section" ? "select" : "section")}>
+      <RailButton label="Add section" active={tool === "section"} activeTone="action" onClick={() => setTool(tool === "section" ? "select" : "section")}>
         <SquareDashed />
       </RailButton>
       <span className="my-0.5 h-px w-5 bg-border" />
-      <RailButton label="Show all boxes" shortcut="B" active={view.allBoxes} onClick={() => setView({ ...view, allBoxes: !view.allBoxes })}>
-        <Layers />
-      </RailButton>
-      <DropdownMenu>
-        <Tooltip content="Element types" side="left">
-          <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon-sm" aria-label="Element types" className={cn("relative", filtered && "text-accent")}>
-              <ListFilter />
-              {filtered ? <span className="absolute right-1 top-1 size-1.5 rounded-full bg-accent" /> : null}
-            </Button>
-          </DropdownMenuTrigger>
-        </Tooltip>
-        <DropdownMenuContent side="left" align="start" className="w-48">
-          <DropdownMenuLabel>Show element types</DropdownMenuLabel>
-          {ELEMENT_KINDS.map((k) => (
-            <DropdownMenuCheckItem
-              key={k}
-              checked={view.kinds.includes(k)}
-              onSelect={(e) => {
-                e.preventDefault();
-                const on = !view.kinds.includes(k);
-                setView({ ...view, kinds: on ? [...view.kinds, k] : view.kinds.filter((x) => x !== k) });
-              }}
-            >
-              {KIND_LABEL[k]}
-            </DropdownMenuCheckItem>
-          ))}
-          <DropdownMenuSeparator />
-          <DropdownMenuCheckItem
-            checked={!filtered}
-            onSelect={(e) => {
-              e.preventDefault();
-              setView({ ...view, kinds: [...ELEMENT_KINDS] });
-            }}
+      <RailMenu label="Layers" icon={<Layers />}>
+        <DropdownMenuLabel className="text-foreground">Layers</DropdownMenuLabel>
+        <DropdownMenuCheckboxItem checked={view.allBoxes} onCheckedChange={(allBoxes) => setView({ ...view, allBoxes })}>
+          Show all boxes
+        </DropdownMenuCheckboxItem>
+      </RailMenu>
+      <RailMenu label="Element types" icon={<ListFilter />}>
+        <DropdownMenuLabel className="text-foreground">Show element types</DropdownMenuLabel>
+        {ELEMENT_KINDS.map((k) => (
+          <DropdownMenuCheckboxItem
+            key={k}
+            checked={view.kinds.includes(k)}
+            onCheckedChange={(on) => setView({ ...view, kinds: on ? [...view.kinds, k] : view.kinds.filter((x) => x !== k) })}
           >
-            All types
-          </DropdownMenuCheckItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-      <RailButton label="Compare with raw parse" shortcut="D" active={view.diff} onClick={() => setView({ ...view, diff: !view.diff })}>
+            {KIND_LABEL[k]}
+          </DropdownMenuCheckboxItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuCheckboxItem checked={!filtered} onCheckedChange={() => setView({ ...view, kinds: [...ELEMENT_KINDS] })}>
+          All types
+        </DropdownMenuCheckboxItem>
+      </RailMenu>
+      <RailButton label="Compare with raw parse" active={view.diff} onClick={() => setView({ ...view, diff: !view.diff })}>
         <GitCompareArrows />
       </RailButton>
       <RailButton
@@ -508,14 +519,14 @@ function ToolRail({
         <Shrink />
       </RailButton>
       <span className="my-0.5 h-px w-5 bg-border" />
-      <RailButton label="Undo" shortcut="Ctrl+Z" disabled={!canUndo} onClick={() => actions().undoEdit(doc.id)}>
+      <RailButton label="Undo" disabled={!canUndo} onClick={() => actions().undoEdit(doc.id)}>
         <Undo2 />
       </RailButton>
-      <RailButton label="Redo" shortcut="Ctrl+Shift+Z" disabled={!canRedo} onClick={() => actions().redoEdit(doc.id)}>
+      <RailButton label="Redo" disabled={!canRedo} onClick={() => actions().redoEdit(doc.id)}>
         <Redo2 />
       </RailButton>
       <span className="my-0.5 h-px w-5 bg-border" />
-      <RailButton label="Keyboard shortcuts" shortcut="?" onClick={onShortcuts}>
+      <RailButton label="Keyboard shortcuts" onClick={onShortcuts}>
         <Keyboard />
       </RailButton>
     </div>

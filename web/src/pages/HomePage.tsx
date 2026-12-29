@@ -14,8 +14,6 @@ import {
   FolderPlus,
   HardDrive,
   History,
-  LayoutGrid,
-  List,
   MoreHorizontal,
   Pencil,
   RotateCcw,
@@ -43,7 +41,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Progress } from "@/components/ui/progress";
-import { Segmented } from "@/components/ui/segmented";
+import { ViewToggle } from "@/components/ui/view-toggle";
 import { useStore } from "@/core/store";
 import { averageScore, docState, pct, runCounts, runProgress } from "@/core/simulate";
 import type { Doc, Folder } from "@/core/types";
@@ -157,7 +155,7 @@ export function HomePage({ folderId }: { folderId: string | null }) {
         <div className="flex items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" size="icon-sm" aria-label="Settings">
+              <Button variant="toolbar" size="icon-sm" aria-label="Settings">
                 <MoreHorizontal />
               </Button>
             </DropdownMenuTrigger>
@@ -185,14 +183,14 @@ export function HomePage({ folderId }: { folderId: string | null }) {
             </DropdownMenuContent>
           </DropdownMenu>
           {!folderId ? (
-            <Button variant="outline" size="sm" onClick={() => setCreating(true)}>
+            <Button variant="toolbar" size="sm" className="border border-border-strong" onClick={() => setCreating(true)}>
               <FolderPlus />
               New folder
             </Button>
           ) : null}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button size="sm">
+              <Button variant="toolbar" size="sm" className="border border-border-strong">
                 <Upload />
                 Upload
                 <ChevronDown className="!size-3.5 opacity-70" />
@@ -219,7 +217,7 @@ export function HomePage({ folderId }: { folderId: string | null }) {
 
       <main className="flex-1 overflow-auto">
         <div className="mx-auto max-w-6xl px-6 py-10">
-          <div className="mb-6 flex items-end justify-between gap-4">
+          <div className={cn("mb-6 flex justify-between gap-4", folder ? "items-end" : "items-center")}>
             <div className="min-w-0">
               {folder ? (
                 <>
@@ -232,12 +230,7 @@ export function HomePage({ folderId }: { folderId: string | null }) {
                   <FolderTitle folder={folder} />
                 </>
               ) : (
-                <>
-                  <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Documents</h1>
-                  <p className="mt-1 text-muted-foreground">
-                    Drop PDFs or a whole folder. Cernodata plans the parsing, checks every page and shows you why.
-                  </p>
-                </>
+                <h1 className="text-[22px] font-semibold tracking-[-0.01em]">Documents</h1>
               )}
             </div>
             <div className="flex items-center gap-2">
@@ -252,15 +245,7 @@ export function HomePage({ folderId }: { folderId: string | null }) {
               />
             </label>
             {list.length ? (
-              <Segmented
-                size="sm"
-                value={layout}
-                onChange={setLayout}
-                options={[
-                  { value: "grid", label: <LayoutGrid className="size-3.5" />, title: "Grid" },
-                  { value: "list", label: <List className="size-3.5" />, title: "List" },
-                ]}
-              />
+              <ViewToggle value={layout} onChange={setLayout} />
             ) : null}
             </div>
           </div>
@@ -286,7 +271,6 @@ export function HomePage({ folderId }: { folderId: string | null }) {
               <span className="block font-medium">
                 {folder ? `Drop PDF files here to add them to ${folder.name}` : "Drop PDF files or a folder here, or click to browse"}
               </span>
-              <span className="block text-[13px] text-muted-foreground">Each file gets its own plan.</span>
             </span>
           </button>
 
@@ -323,6 +307,7 @@ export function HomePage({ folderId }: { folderId: string | null }) {
             </div>
           ) : (
             <div className="stagger overflow-hidden rounded-lg border border-border bg-surface">
+              <DocListHeader />
               {list.map((d, i) => (
                 <DocRow key={d.id} doc={d} index={i} showFolder={!!q && !folderId} />
               ))}
@@ -569,7 +554,31 @@ function statusText(doc: Doc): string {
 }
 
 function metaText(doc: Doc): string {
-  return [doc.pageCount ? `${doc.pageCount} pages` : "Reading file", formatBytes(doc.sizeBytes), timeAgo(doc.updatedAt)].join("  /  ");
+  return [doc.pageCount ? `${doc.pageCount} pages` : "Reading file", formatBytes(doc.sizeBytes), timeAgo(doc.updatedAt)].join(" · ");
+}
+
+/** Outcome for the list view. The status has its own column, so it is not repeated here. */
+function resultText(doc: Doc): string {
+  const run = doc.run;
+  const pagesDone = () => {
+    const c = runCounts(run!);
+    return `${c.scored} of ${c.total} page${c.total === 1 ? "" : "s"}`;
+  };
+  switch (docState(doc)) {
+    case "reading":
+      return "Reading file";
+    case "draft":
+      return "–";
+    case "running":
+    case "stopped":
+      return pagesDone();
+    case "review": {
+      const n = doc.issues.filter((i) => i.severity === "error" && i.status === "open").length;
+      return `${pct(averageScore(run!))}, ${n} issue${n === 1 ? "" : "s"}`;
+    }
+    default:
+      return pct(averageScore(run!));
+  }
 }
 
 function useRemove() {
@@ -673,9 +682,9 @@ function DocMenu({ doc, open, onOpenChange }: { doc: Doc; open?: boolean; onOpen
 
 const STATUS_MARK = {
   accepted: { label: "Passed", icon: Check, tone: "text-success" },
-  review: { label: "Needs review", icon: CircleAlert, tone: "text-warning" },
+  review: { label: "Needs review", icon: CircleAlert, tone: "text-danger" },
   running: { label: "Parsing", icon: LoaderCircle, tone: "text-foreground" },
-  stopped: { label: "Stopped", icon: Pause, tone: "text-muted-foreground" },
+  stopped: { label: "Stopped", icon: Pause, tone: "text-warning" },
   outdated: { label: "Outdated", icon: RefreshCw, tone: "text-muted-foreground" },
   draft: { label: "Not parsed", icon: CircleDashed, tone: "text-subtle-foreground" },
 } as const;
@@ -742,12 +751,12 @@ function DocCard({ doc, index, showFolder }: { doc: Doc; index: number; showFold
             page={1}
             width={150}
             quality="thumb"
-            className="rounded-t-[2px] shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_4px_12px_-6px_rgba(0,0,0,0.2)] transition-transform duration-300 group-hover:-translate-y-1"
+            className="rounded-t-md shadow-[0_0_0_1px_rgba(0,0,0,0.06),0_4px_12px_-6px_rgba(0,0,0,0.2)] transition-transform duration-300 group-hover:-translate-y-1"
           />
         ) : (
-          <div className="mt-6 h-full w-[150px] animate-pulse rounded-t-[2px] bg-active" />
+          <div className="mt-6 h-full w-[150px] animate-pulse rounded-t-md bg-active" />
         )}
-        <StatusMark doc={doc} className="absolute left-2.5 top-2.5 h-5 rounded-[4px] border border-border bg-surface px-1.5" />
+        <StatusMark doc={doc} className="absolute left-2.5 top-2.5 h-5 rounded-md border border-border bg-surface px-1.5" />
         {state === "running" && doc.run ? (
           <div className="absolute inset-x-0 bottom-0">
             <Progress value={runProgress(doc.run)} indeterminate className="h-0.5 rounded-none" />
@@ -764,6 +773,31 @@ function DocCard({ doc, index, showFolder }: { doc: Doc; index: number; showFold
         </div>
         <DocMenu doc={doc} open={menu.open} onOpenChange={menu.setOpen} />
       </div>
+    </div>
+  );
+}
+
+/** Column widths shared by the list header and its rows, so they always line up. */
+const COL = {
+  pages: "hidden w-12 shrink-0 tabular-nums md:block",
+  size: "hidden w-16 shrink-0 tabular-nums md:block",
+  added: "hidden w-28 shrink-0 truncate md:block",
+  status: "w-24 shrink-0",
+  result: "w-32 shrink-0 truncate",
+};
+
+function DocListHeader() {
+  return (
+    <div className="flex items-center gap-3 border-b border-border px-4 py-2 text-[11px] text-muted-foreground">
+      <span className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1">Name</span>
+      <span className={COL.pages}>Pages</span>
+      <span className={COL.size}>Size</span>
+      <span className={COL.added}>Added</span>
+      <span className={COL.status}>Status</span>
+      <span className={COL.result}>Result</span>
+      {/* Keeps the space of the row menu button. */}
+      <span className="w-7 shrink-0" />
     </div>
   );
 }
@@ -785,9 +819,11 @@ function DocRow({ doc, index, showFolder }: { doc: Doc; index: number; showFolde
         {showFolder ? <FolderName doc={doc} /> : null}
         {doc.name}
       </span>
-      <span className="hidden w-56 truncate text-[12px] text-muted-foreground md:block">{metaText(doc)}</span>
-      <span className="w-24 shrink-0"><StatusMark doc={doc} /></span>
-      <span className="w-56 truncate text-right text-[12px] text-muted-foreground">{statusText(doc)}</span>
+      <span className={cn(COL.pages, "text-[12px] text-muted-foreground")}>{doc.pageCount ?? "–"}</span>
+      <span className={cn(COL.size, "text-[12px] text-muted-foreground")}>{formatBytes(doc.sizeBytes)}</span>
+      <span className={cn(COL.added, "text-[12px] text-muted-foreground")}>{timeAgo(doc.createdAt)}</span>
+      <span className={COL.status}><StatusMark doc={doc} /></span>
+      <span className={cn(COL.result, "text-[12px] text-muted-foreground")}>{resultText(doc)}</span>
       <DocMenu doc={doc} open={menu.open} onOpenChange={menu.setOpen} />
     </div>
   );
