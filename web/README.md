@@ -4,6 +4,8 @@ A separate, clickable prototype of the new frontend. It does not replace or
 touch `src/visualization/`, and it does not call the Python backend yet: all
 data is mocked and deterministic.
 
+Connecting it to the backend is described in [MIGRATION.md](MIGRATION.md).
+
 ## Run
 
 ```
