@@ -12,7 +12,6 @@ import { setBackendCatalog, setCustomPresets, USE_CASES } from "./catalog";
 import { fixOverlaps } from "./elements";
 import { createDoc, generateElements, hashString, newId, planFromProfile } from "./mock";
 import {
-  acceptCategory,
   autoFixIssue,
   cancelPageJob,
   finishPageJob,
@@ -27,7 +26,7 @@ import {
   tick,
 } from "./simulate";
 import { buildSamples } from "./samples";
-import type { Doc, DocElement, Expectation, Folder, Plan, Preset, Profile, Tolerance, UseCase } from "./types";
+import type { Doc, DocElement, Expectation, Folder, Plan, Preset, Profile, UseCase } from "./types";
 
 export const TICK_MS = 650;
 export const PAGE_JOB_MS = 1600;
@@ -57,7 +56,6 @@ interface Actions {
   setReuseResults: (id: string, on: boolean) => void;
   makePrimary: (id: string, presetId: string) => void;
   copyPlanFrom: (id: string, sourceId: string) => void;
-  rescore: (id: string) => void;
   setLanguageAndRescore: (id: string, language: string) => void;
   editElements: (id: string, fn: (els: DocElement[]) => DocElement[]) => void;
   undoEdit: (id: string) => void;
@@ -66,7 +64,6 @@ interface Actions {
   revertToRaw: (id: string) => void;
   ocrSection: (id: string, elementId: string, presetId: string, straighten: boolean) => void;
   restoreRun: (id: string, runId: string) => void;
-  acceptCategory: (id: string, checkId: string) => void;
   autoFix: (id: string, issueId: string) => void;
   dismissHint: (key: string) => void;
   setHintsOff: (off: boolean) => void;
@@ -83,7 +80,6 @@ interface Actions {
   resetRanking: (id: string) => void;
   setTarget: (id: string, target: number) => void;
   toggleCheck: (id: string, checkId: string) => void;
-  setTolerance: (id: string, checkId: string, tolerance: Tolerance) => void;
   addExpectation: (id: string, exp: Omit<Expectation, "id">) => void;
   removeExpectation: (id: string, expId: string) => void;
   start: (id: string) => void;
@@ -95,7 +91,6 @@ interface Actions {
   rerunPage: (id: string, page: number, presetId: string, boost?: number) => void;
   cancelPageJob: (id: string) => void;
   setIssueStatus: (id: string, issueId: string, status: "open" | "ignored") => void;
-  editElement: (id: string, elementId: string, patch: Partial<Pick<DocElement, "text" | "kind">>) => void;
   resetDemo: () => void;
 }
 
@@ -269,8 +264,6 @@ export const useStore = create<Store>()(
           }));
         },
 
-        rescore: (id) => update(id, (d) => (d.run?.status === "completed" ? reevaluate(d, Date.now()) : d)),
-
         setLanguageAndRescore: (id, language) =>
           update(id, (d) => {
             if (d.run?.status !== "completed") return d;
@@ -339,8 +332,6 @@ export const useStore = create<Store>()(
         },
 
         restoreRun: (id, runId) => update(id, (d) => restoreRun(d, runId, Date.now())),
-
-        acceptCategory: (id, checkId) => update(id, (d) => acceptCategory(d, checkId, Date.now())),
 
         autoFix: (id, issueId) => {
           const d = get().docs[id];
@@ -446,9 +437,6 @@ export const useStore = create<Store>()(
             };
           }),
 
-        setTolerance: (id, checkId, tolerance) =>
-          editPlan(id, (p) => ({ ...p, checks: p.checks.map((c) => (c.id === checkId ? { ...c, tolerance } : c)) })),
-
         addExpectation: (id, exp) =>
           editPlan(id, (p) => ({
             ...p,
@@ -508,9 +496,6 @@ export const useStore = create<Store>()(
             issues: d.issues.map((i) => (i.id === issueId ? { ...i, status } : i)),
             updatedAt: Date.now(),
           })),
-
-        editElement: (id, elementId, patch) =>
-          get().editElements(id, (els) => els.map((e) => (e.id === elementId ? { ...e, ...patch, edited: true } : e))),
 
         resetDemo: () => {
           for (const id of Object.keys(get().docs)) {

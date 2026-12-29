@@ -68,11 +68,7 @@ export interface CheckDef {
   name: string;
   description: string;
   enabled: boolean;
-  /** Rule tolerance: strict checks fail more pages, lenient ones fewer. */
-  tolerance?: Tolerance;
 }
-
-export type Tolerance = "strict" | "normal" | "lenient";
 
 export type ExpectationKind = "heading" | "text" | "count" | "table" | "question";
 

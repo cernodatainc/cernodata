@@ -1,38 +1,49 @@
-# Cernodata UI v2 (mock)
+# Cernodata web UI (v2)
 
-A separate, clickable prototype of the new frontend. It does not replace or
-touch `src/visualization/`. Presets, weights and checks come from the Python
-backend when it is running; all other data is mocked and deterministic.
+The new frontend, built with React, TypeScript and Vite. It runs locally next to the old one
+(`src/visualization/`) and uses the same Python backend.
 
-Connecting it to the backend is described in [MIGRATION.md](MIGRATION.md).
+Presets, weights and checks already come from the backend. Everything else is still mock data.
+The remaining work is described in [MIGRATION.md](MIGRATION.md).
 
 ## Run
 
+You need Node.js 22.13 or newer. Set up Python as described in the main [README](../README.md).
+
+1. Start the backend from the repository root. This also opens the old frontend at http://localhost:8000.
+
+   ```
+   python main.py
+   ```
+
+2. Start the new frontend in a second terminal, then open http://localhost:5173.
+
+   ```
+   cd web
+   npm install
+   npm run dev
+   ```
+
+Without the backend the UI still works, using its built-in presets and checks.
+
+## Test
+
 ```
-cd web
-npm install
-npm run dev
+npm test
+npm run build
 ```
 
-Open http://localhost:5173.
-
-## Scripts
-
-- `npm run dev` - dev server with hot reload
-- `npm test` - unit tests for the run engine and store (stop, resume, fallback, document isolation)
-- `npm run build` - typecheck and production build
+`npm run build` also checks the types.
 
 ## Structure
 
+- `src/pages/` - Documents (`HomePage`), Plan, Evaluate, Results
+- `src/components/` - parts of the screens; `ui/` holds the basic controls
+- `src/core/` - types, store, catalog, and the mock data and run engine
 - `src/api/` - backend client and mapping to the UI types
-- `src/core/` - domain types, mock catalog, pure run engine (`simulate.ts`), store
-- `src/pages/` - Home, Plan, Evaluate, Results
-- `src/components/ui/` - shadcn-style primitives on Radix
-- `src/components/app/` - top bar, stepper, status line, page renderer
 
-## Notes
+## Good to know
 
-- Built-in presets and weights, used without the backend, mirror `src/pipeline/planner/planner_config.json`.
-- Uploaded PDFs are rendered with pdf.js; element overlays on uploads are mock positions.
-- State is kept in localStorage. Use "Reset demo" on the home screen to start fresh.
-- Every screen reads its document from the URL (`#/d/<id>/<step>`), never from shared "current document" state.
+- Data is kept in the browser (`localStorage`). Use "Reset demo" on the Documents screen to start fresh.
+- Each screen reads its document from the URL (`#/d/<id>/<step>`), never from a shared "current document".
+- On uploaded PDFs the pages are real, but the element boxes are mock positions.

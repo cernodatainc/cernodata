@@ -77,7 +77,7 @@ export function DetailsTab({ doc, page, onPage }: { doc: Doc; page: number; onPa
           <dd>
             {p.checks
               .filter((c) => c.enabled)
-              .map((c) => (c.tolerance && c.tolerance !== "normal" ? `${c.name} (${c.tolerance})` : c.name))
+              .map((c) => c.name)
               .join(", ")}
           </dd>
         </dl>

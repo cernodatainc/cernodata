@@ -26,6 +26,9 @@ afterEach(() => {
 const draftId = () => s().order.find((id) => docState(s().docs[id]) === "draft")!;
 const acceptedId = () => s().order.find((id) => docState(s().docs[id]) === "accepted")!;
 
+const setText = (id: string, elementId: string, text: string) =>
+  s().editElements(id, (els) => els.map((e) => (e.id === elementId ? { ...e, text } : e)));
+
 describe("store", () => {
   test("stopping one document never touches another", () => {
     const a = draftId();
@@ -128,7 +131,7 @@ describe("store: editing and history", () => {
   test("element edits can be undone, redone and saved", () => {
     const id = acceptedId();
     const before = s().docs[id].elements;
-    s().editElement(id, before[0].id, { text: "Changed" });
+    setText(id, before[0].id, "Changed");
     expect(s().docs[id].elements[0].text).toBe("Changed");
     expect(s().docs[id].dirty).toBe(true);
     s().undoEdit(id);
@@ -142,9 +145,9 @@ describe("store: editing and history", () => {
   test("a new edit clears the redo stack", () => {
     const id = acceptedId();
     const first = s().docs[id].elements[0].id;
-    s().editElement(id, first, { text: "One" });
+    setText(id, first, "One");
     s().undoEdit(id);
-    s().editElement(id, first, { text: "Two" });
+    setText(id, first, "Two");
     s().redoEdit(id);
     expect(s().docs[id].elements[0].text).toBe("Two");
   });
@@ -186,13 +189,6 @@ describe("store: editing and history", () => {
     expect(rankPresets(profile).map((r) => r.presetId)).toContain("my_ocr");
     s().removeCustomPreset("my_ocr");
     expect(rankPresets(profile).map((r) => r.presetId)).not.toContain("my_ocr");
-  });
-
-  test("accepting a category marks all its open issues as false positives", () => {
-    const id = s().order.find((x) => docState(s().docs[x]) === "review")!;
-    const checkId = s().docs[id].issues.find((i) => i.status === "open")!.checkId;
-    s().acceptCategory(id, checkId);
-    expect(s().docs[id].issues.filter((i) => i.checkId === checkId).every((i) => i.status !== "open")).toBe(true);
   });
 
   test("a hand-drawn section is filled by OCR, and can be stopped", () => {

@@ -34,7 +34,7 @@ export function forgetFile(docId: string): void {
   files.delete(docId);
   const pdf = pdfs.get(docId);
   pdfs.delete(docId);
-  pdf?.then((d) => d.destroy()).catch(() => undefined);
+  pdf?.then((d) => d.loadingTask.destroy()).catch(() => undefined);
   for (const key of [...renders.keys()]) if (key.startsWith(`${docId}|`)) renders.delete(key);
 }
 

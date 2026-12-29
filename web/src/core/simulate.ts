@@ -42,14 +42,7 @@ export function scorePage(doc: Doc, page: number, presetId: string, salt: number
   if (isScannedPage(doc, page)) base -= preset.ocr ? 0.03 : 0.36;
   if (pageHas(doc, page, "table") && preset.precision < 3) base -= 0.035;
   const noise = (r() - 0.5) * 0.16;
-  return Math.max(0.05, Math.min(0.99, base + noise + boost + toleranceShift(doc)));
-}
-
-/** Score shift from rule tolerances: each strict check costs 2 points, lenient adds 1.5. */
-export function toleranceShift(doc: Doc): number {
-  return doc.plan.checks
-    .filter((c) => c.enabled)
-    .reduce((acc, c) => acc + (c.tolerance === "strict" ? -0.02 : c.tolerance === "lenient" ? 0.015 : 0), 0);
+  return Math.max(0.05, Math.min(0.99, base + noise + boost));
 }
 
 const lang = (doc: Doc): string => (doc.plan.profile.language === "auto" ? "EN (detected)" : doc.plan.profile.language.toUpperCase());
@@ -270,19 +263,6 @@ export function compareMatrix(doc: Doc): { presetId: string; scores: number[]; a
     const avg = scores.reduce((a, b) => a + b, 0) / Math.max(1, n);
     return { presetId, scores, avg, passed: scores.filter((x) => x >= doc.plan.targetConfidence).length };
   });
-}
-
-/** Marks every open issue of one check as a false positive. */
-export function acceptCategory(doc: Doc, checkId: string, now: number): Doc {
-  const n = doc.issues.filter((i) => i.checkId === checkId && i.status === "open").length;
-  if (!n || !doc.run) return doc;
-  const run = withLog(doc.run, "info", `Accepted ${n} "${checkId}" finding${n > 1 ? "s" : ""} as false positive.`, now);
-  return {
-    ...doc,
-    run,
-    issues: doc.issues.map((i) => (i.checkId === checkId && i.status === "open" ? { ...i, status: "ignored" } : i)),
-    updatedAt: now,
-  };
 }
 
 /** Checks that have an automatic fix, with the action label. */

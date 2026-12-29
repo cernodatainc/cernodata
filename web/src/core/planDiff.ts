@@ -32,7 +32,6 @@ export function planChanges(before: Plan, after: Plan): string[] {
     const old = was.get(c.id);
     if (!old) continue;
     if (old.enabled !== c.enabled) out.push(`${c.enabled ? "turned on" : "turned off"} ${c.name}`);
-    if ((old.tolerance ?? "normal") !== (c.tolerance ?? "normal")) out.push(`${c.name} ${c.tolerance ?? "normal"}`);
   }
   if ((before.useCase ?? "general") !== (after.useCase ?? "general")) {
     out.push(`use case ${USE_CASES.find((u) => u.id === after.useCase)?.label ?? after.useCase}`);
