@@ -3,7 +3,7 @@ import { Toaster, toast } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { RunWatcher } from "@/components/app/RunWatcher";
 import { defaultStep, isReachable } from "@/components/app/Stepper";
-import { useDoc } from "@/core/store";
+import { useDoc, useStore } from "@/core/store";
 import type { StepId } from "@/core/types";
 import { navigate, useRoute } from "@/lib/router";
 import { HomePage } from "@/pages/HomePage";
@@ -13,6 +13,8 @@ import { ResultsPage } from "@/pages/ResultsPage";
 
 export function App() {
   const route = useRoute();
+  // The catalog is read through plain functions, so redraw once the backend one arrives.
+  useStore((s) => s.catalogSource);
   return (
     <TooltipProvider>
       <div className="flex h-full flex-col">

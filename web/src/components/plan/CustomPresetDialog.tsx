@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
-import { customPreset, DOC_TYPES, PRESETS, RECIPES } from "@/core/catalog";
+import { customPreset, DOC_TYPES, recipes, sharedPresets } from "@/core/catalog";
 import { useStore } from "@/core/store";
 import type { CustomPresetConfig, DocType, HardwareProfile, OutputFormat } from "@/core/types";
 import { cn } from "@/lib/utils";
@@ -106,7 +106,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
 
   const loadRecipe = (rid: string) => {
     setRecipe(rid);
-    const r = RECIPES.find((x) => x.id === rid);
+    const r = recipes().find((x) => x.id === rid);
     if (!r) return reset();
     setName(r.name);
     setId(r.id);
@@ -116,7 +116,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
   };
 
   const finalId = id || slug(name);
-  const taken = PRESETS.some((p) => p.id === finalId);
+  const taken = sharedPresets().some((p) => p.id === finalId);
   const cliOk = cfg.backend === "http" ? /^https?:\/\/\S+$/.test(cfg.target) : cfg.target.includes("{input_path}");
   const valid = !!name.trim() && !!finalId && !taken && cliOk && cfg.timeoutSec > 0;
 
@@ -152,7 +152,7 @@ export function CustomPresetDialog({ open, onOpenChange, onAdded }: { open: bool
           <Select
             value={recipe}
             onValueChange={loadRecipe}
-            options={[{ value: "none", label: "Start from scratch" }, ...RECIPES.map((r) => ({ value: r.id, label: r.name, hint: r.description }))]}
+            options={[{ value: "none", label: "Start from scratch" }, ...recipes().map((r) => ({ value: r.id, label: r.name, hint: r.description }))]}
           />
         </Field>
 

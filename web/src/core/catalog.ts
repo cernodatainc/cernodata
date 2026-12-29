@@ -1,6 +1,8 @@
 /**
- * Static catalog: presets, document types, checks and ranking. Preset ids and
- * weights follow src/pipeline/planner/planner_config.json.
+ * Catalog: presets, document types, checks and ranking. Weights, checks,
+ * recipes and saved presets come from the backend (see loadCatalog in the
+ * store). The built-in values follow src/pipeline/planner/planner_config.json
+ * and are used until the backend answers, or when it is not running.
  */
 import type { CheckDef, CustomPresetConfig, DocType, Preset, Priority, Profile, RankedPreset, UseCase } from "./types";
 
@@ -51,6 +53,28 @@ export const PRESETS: Preset[] = [
   },
 ];
 
+export interface Recipe {
+  id: string;
+  name: string;
+  description: string;
+  cfg: CustomPresetConfig;
+}
+
+export interface BackendCatalog {
+  weights: Record<string, Record<string, number>>;
+  checks: CheckDef[];
+  /** Custom presets saved on the backend. */
+  presets: Preset[];
+  recipes: Recipe[];
+}
+
+/** Null until the backend answers; set by the store. */
+let backend: BackendCatalog | null = null;
+
+export function setBackendCatalog(catalog: BackendCatalog | null): void {
+  backend = catalog;
+}
+
 /** User-connected presets; set by the store so ranking and lookups see them. */
 let customPresets: Preset[] = [];
 
@@ -58,7 +82,13 @@ export function setCustomPresets(list: Preset[]): void {
   customPresets = list;
 }
 
-export const allPresets = (): Preset[] => [...PRESETS, ...customPresets];
+/** Built-in presets and those saved on the backend; their ids cannot be reused. */
+export const sharedPresets = (): Preset[] => [...PRESETS, ...(backend?.presets ?? [])];
+
+export function allPresets(): Preset[] {
+  const shared = sharedPresets();
+  return [...shared, ...customPresets.filter((c) => !shared.some((p) => p.id === c.id))];
+}
 
 const UNKNOWN: Preset = {
   id: "unknown",
@@ -91,7 +121,7 @@ export function customPreset(id: string, name: string, description: string, cfg:
 }
 
 /** Starters from the current planner's "Community OCR Recipe Starter". */
-export const RECIPES: { id: string; name: string; description: string; cfg: CustomPresetConfig }[] = [
+const RECIPES: Recipe[] = [
   {
     id: "tesseract_custom",
     name: "Tesseract Multi-Lang",
@@ -133,6 +163,8 @@ export const RECIPES: { id: string; name: string; description: string; cfg: Cust
   },
 ];
 
+export const recipes = (): Recipe[] => backend?.recipes ?? RECIPES;
+
 /** Domain templates of the current planner. */
 export const USE_CASES: { id: UseCase; label: string; hint: string; target: number }[] = [
   { id: "general", label: "General", hint: "Balanced defaults", target: 0.82 },
@@ -168,7 +200,7 @@ export const languageLabel = (id: string): string =>
 export const DEFAULT_TARGET = 0.82;
 
 /** The verification layers of src/quality/layers.py, described as in idea.html. */
-export const defaultChecks = (): CheckDef[] => [
+const CHECKS: CheckDef[] = [
   {
     id: "symbols",
     name: "Symbols",
@@ -200,6 +232,18 @@ export const defaultChecks = (): CheckDef[] => [
     enabled: true,
   },
 ];
+
+/** The backend decides which checks exist and are on; known ones keep the short UI wording. */
+export function defaultChecks(): CheckDef[] {
+  if (!backend) return CHECKS.map((c) => ({ ...c }));
+  return backend.checks.map((c) => {
+    const known = CHECKS.find((x) => x.id === c.id);
+    return known ? { ...known, enabled: c.enabled } : { ...c };
+  });
+}
+
+/** Same as default_score in planner_config.json. */
+const DEFAULT_SCORE = 0.5;
 
 /** preset_weights from planner_config.json, keyed by preset then category. */
 const WEIGHTS: Record<string, Record<string, number>> = {
@@ -237,6 +281,9 @@ function customWeights(cfg: CustomPresetConfig): Record<string, number> {
   return w;
 }
 
+const weightsFor = (p: Preset): Record<string, number> =>
+  backend?.weights[p.id] ?? (p.custom ? customWeights(p.custom) : (WEIGHTS[p.id] ?? {}));
+
 const priorityKey = (p: Priority): string | null =>
   p === "speed" ? "rapid_approximate" : p === "precision" ? "high_precision_structure" : null;
 
@@ -260,9 +307,9 @@ export function rankPresets(profile: Profile): RankedPreset[] {
   const pKey = priorityKey(profile.priority);
   const secKey = profile.offlineOnly ? "air_gapped_local" : "hosted_vision_api";
   const scored = allPresets().filter((p) => !profile.offlineOnly || p.offline).map((p) => {
-    const w = p.custom ? customWeights(p.custom) : WEIGHTS[p.id];
-    const parts = [w[profile.docType], w[secKey]];
-    if (pKey) parts.push(w[pKey]);
+    const w = weightsFor(p);
+    const keys = pKey ? [profile.docType, secKey, pKey] : [profile.docType, secKey];
+    const parts = keys.map((k) => w[k] ?? DEFAULT_SCORE);
     const score = parts.reduce((a, b) => a + b, 0) / parts.length;
     return { preset: p, score };
   });

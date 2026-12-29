@@ -6,7 +6,9 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { forgetFile, readPageCount, registerFile } from "./files";
-import { setCustomPresets, USE_CASES } from "./catalog";
+import { getConfig, getPresets } from "@/api/client";
+import { toCatalog } from "@/api/map";
+import { setBackendCatalog, setCustomPresets, USE_CASES } from "./catalog";
 import { fixOverlaps } from "./elements";
 import { createDoc, generateElements, hashString, newId, planFromProfile } from "./mock";
 import {
@@ -36,6 +38,8 @@ interface State {
   folders: Record<string, Folder>;
   folderOrder: string[];
   customPresets: Preset[];
+  /** Where presets, weights and checks come from. Not persisted. */
+  catalogSource: "built-in" | "backend";
   hintsOff: boolean;
   dismissedHints: string[];
   /** Element snapshots for undo and redo, per document. Not persisted. */
@@ -43,6 +47,8 @@ interface State {
 }
 
 interface Actions {
+  /** Loads the catalog from the backend; keeps the built-in one when it is not reachable. */
+  loadCatalog: () => Promise<void>;
   addUpload: (file: File, folderId?: string | null) => string;
   addPath: (path: string, folderId?: string | null) => string | null;
   addCustomPreset: (preset: Preset) => void;
@@ -125,7 +131,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function initialState(): State {
+function initialState(): Omit<State, "catalogSource"> {
   const samples = buildSamples(Date.now());
   return {
     docs: Object.fromEntries(samples.map((d) => [d.id, d])),
@@ -176,6 +182,17 @@ export const useStore = create<Store>()(
 
       return {
         ...initialState(),
+        catalogSource: "built-in",
+
+        loadCatalog: async () => {
+          try {
+            const [config, presets] = await Promise.all([getConfig(), getPresets()]);
+            setBackendCatalog(toCatalog(config, presets));
+            set({ catalogSource: "backend" });
+          } catch (e) {
+            console.info("[INFO] Backend catalog not reachable, using built-in values:", e);
+          }
+        },
 
         addUpload: (file, folderId = null) => {
           const folder = folderId && get().folders[folderId] ? folderId : null;

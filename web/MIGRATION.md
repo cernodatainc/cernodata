@@ -35,13 +35,14 @@ npm run dev
 | `src/core/store.ts` | All state and actions; screens change data only through it | Keep action names, replace the mock bodies with API calls |
 | `src/core/simulate.ts` | Fake run engine, plus helpers such as `docState` and `pct` | Remove the engine, keep the helpers |
 | `src/core/mock.ts`, `src/core/samples.ts` | Fake documents and pages | Remove at the end |
-| `src/api/` | Does not exist yet | Add in step 1: `client.ts` (fetch) and `map.ts` (backend JSON to `types.ts`) |
+| `src/api/` | `client.ts` (fetch) and `map.ts` (backend JSON to `types.ts`) | Extend in every step |
 
 Screens never call `fetch` directly. The path is always: screen, store, `src/api/`, backend.
 
 ## Steps
 
 One step is one issue and one pull request. The old frontend must still work after each of them.
+Step 1 is done. Without a running backend the UI falls back to the built-in catalog.
 
 | Step | Screen | Replace the mock with |
 | --- | --- | --- |
@@ -87,6 +88,7 @@ Each needs its own accepted issue first (see `CONTRIBUTING.md`).
 - Re-run a single page or only the failed pages
 - Upload a file: `/api/upload` accepts a path on disk, not file contents
 - History of earlier runs
+- Delete a saved custom preset
 
 Folders and hints can stay in the browser (`localStorage`).
 
