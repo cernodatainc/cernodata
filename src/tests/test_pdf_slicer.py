@@ -9,11 +9,13 @@ import os
 import shutil
 import tempfile
 import unittest
-from typing import List
+from typing import Any, List
+from unittest.mock import patch
 
-import pypdfium2
+from src.parsers.pdf_utils import HAS_PYPDFIUM, slice_pdf_pages
 
-from src.parsers.pdf_utils import slice_pdf_pages
+if HAS_PYPDFIUM:
+    import pypdfium2
 
 PAGE_COUNT: int = 5
 PAGE_HEIGHT: float = 300.0
@@ -55,6 +57,7 @@ def _sha256(path: str) -> str:
         return hashlib.sha256(fh.read()).hexdigest()
 
 
+@unittest.skipUnless(HAS_PYPDFIUM, "pypdfium2 is not installed")
 class TestSlicePdfPages(unittest.TestCase):
 
     def setUp(self) -> None:
@@ -106,6 +109,35 @@ class TestSlicePdfPages(unittest.TestCase):
         missing = os.path.join(self.test_dir, "does_not_exist.pdf")
         with self.assertRaises(ValueError):
             slice_pdf_pages(missing, [1], self.out_dir)
+
+    def test_unreadable_pdf_files_raise_without_creating_output(self) -> None:
+        cases = {
+            "plain_text": b"This is plain text, not a PDF.\n",
+            "empty_file": b"",
+            "pdf_header_then_garbage": b"%PDF-1.7\n" + bytes(range(256)) * 4,
+        }
+        for name, content in cases.items():
+            with self.subTest(case=name):
+                bad_pdf = os.path.join(self.test_dir, f"{name}.pdf")
+                with open(bad_pdf, "wb") as fh:
+                    fh.write(content)
+                with self.assertRaises(ValueError):
+                    slice_pdf_pages(bad_pdf, [1], self.out_dir)
+                self.assertFalse(os.path.exists(self.out_dir))
+
+    def test_failed_save_removes_partial_file_and_reraises(self) -> None:
+        def write_partial_then_fail(dest: Any, *args: Any, **kwargs: Any) -> None:
+            with open(dest, "wb") as fh:
+                fh.write(b"%PDF-1.7\npartial")
+            raise OSError("simulated disk failure")
+
+        with patch.object(pypdfium2.PdfDocument, "save", side_effect=write_partial_then_fail) as mock_save:
+            with self.assertRaises(OSError) as ctx:
+                slice_pdf_pages(self.src_pdf, [1, 2], self.out_dir)
+
+        mock_save.assert_called_once()
+        self.assertEqual(str(ctx.exception), "simulated disk failure")
+        self.assertEqual(os.listdir(self.out_dir), [])
 
     def test_creates_missing_output_dir(self) -> None:
         nested_out = os.path.join(self.test_dir, "a", "b", "c")

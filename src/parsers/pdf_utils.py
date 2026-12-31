@@ -61,6 +61,16 @@ def get_pdf_page_count(pdf_path: str) -> Optional[int]:
             return None
 
 
+def _remove_partial_output(output_path: str) -> None:
+    """Deletes a partially written slice file, logging instead of raising so the original error is kept."""
+    if not os.path.exists(output_path):
+        return
+    try:
+        os.remove(output_path)
+    except OSError as ex:
+        logger.warning("Failed removing partial slice file '%s': %s", output_path, ex)
+
+
 def slice_pdf_pages(pdf_path: str, page_indices: List[int], output_dir: str) -> str:
     """
     Copies the requested pages of `pdf_path` into a new PDF inside `output_dir` and returns its path.
@@ -68,12 +78,14 @@ def slice_pdf_pages(pdf_path: str, page_indices: List[int], output_dir: str) -> 
     `page_indices` are 1-based. They are sorted and de-duplicated (matching
     `DocumentDOM.extract_page_slice`), so slice page N is the N-th smallest requested page.
     `output_dir` is created if missing, and each call writes a uniquely named file.
-    The source PDF is never modified.
+    The source PDF is never modified. The caller is responsible for deleting the returned slice file.
 
     Raises:
         ValueError: If `page_indices` is empty, any page is outside 1..page_count,
             or the PDF cannot be opened.
     """
+    # TODO(TASK-803): Wire this into `FallbackLoopHandler._slice_failing_pages_if_needed` so only failing pages
+    # are re-parsed, and delete the slice file afterwards.
     if not page_indices:
         raise ValueError("page_indices must contain at least one page.")
 
@@ -96,6 +108,9 @@ def slice_pdf_pages(pdf_path: str, page_indices: List[int], output_dir: str) -> 
         try:
             new_pdf.import_pages(src_pdf, pages=[p - 1 for p in pages])
             new_pdf.save(output_path)
+        except Exception:
+            _remove_partial_output(output_path)
+            raise
         finally:
             new_pdf.close()
 
