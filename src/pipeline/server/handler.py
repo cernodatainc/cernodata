@@ -130,7 +130,12 @@ class PipelineViewerHandler(StaticRoutesMixin, ApiRoutesMixin, SimpleHTTPRequest
         elif raw_path == "/api/file_run_mappings":
             send_json_response(self, 200, self.session.get_file_run_mappings())
         elif raw_path == "/api/progress":
-            send_json_response(self, 200, self.session.get_progress())
+            run_id: Optional[str] = query_params.get("run_id", [""])[0] or None
+            progress = self.session.get_progress(run_id=run_id)
+            if run_id is not None and progress.get("status") == "unknown":
+                send_json_response(self, 404, progress)
+            else:
+                send_json_response(self, 200, progress)
         elif raw_path == "/api/results":
             res_target_dir: Optional[str] = query_params.get("output_dir", [""])[0] or None
             try:

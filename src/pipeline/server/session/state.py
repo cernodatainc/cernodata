@@ -63,9 +63,9 @@ class BaseSessionState:
     def preset_results(self, val: Dict[str, Dict[str, Any]]) -> None:
         self._preset_cache.preset_results = val
 
-    def get_progress(self) -> Dict[str, Any]:
+    def get_progress(self, run_id: Optional[str] = None) -> Dict[str, Any]:
         """Thread-safe retrieval of current progress state."""
-        return self._progress_tracker.get_progress()
+        return self._progress_tracker.get_progress(run_id=run_id)
 
     def update_progress(
         self,
@@ -76,6 +76,7 @@ class BaseSessionState:
         status: str = "running",
         completed: bool = False,
         error: Optional[str] = None,
+        run_id: Optional[str] = None,
     ) -> None:
         """Thread-safe update of progress state and log history."""
         self._progress_tracker.update_progress(
@@ -86,23 +87,29 @@ class BaseSessionState:
             status=status,
             completed=completed,
             error=error,
+            run_id=run_id,
         )
 
-    def make_progress_callback(self) -> Callable[[int, str, str], None]:
+    def make_progress_callback(self, run_id: Optional[str] = None) -> Callable[[int, str, str], None]:
         """Creates a standardized progress callback function wired to this session."""
-        return self._progress_tracker.make_progress_callback()
+        return self._progress_tracker.make_progress_callback(run_id=run_id)
 
-    def add_log(self, message: str) -> None:
+    def add_log(self, message: str, run_id: Optional[str] = None) -> None:
         """Thread-safe appending of a log message."""
-        self._progress_tracker.add_log(message)
+        self._progress_tracker.add_log(message, run_id=run_id)
 
-    def reset_progress(self, initial_step: str = "Starting...", log: Optional[str] = None) -> None:
+    def reset_progress(
+        self,
+        initial_step: str = "Starting...",
+        log: Optional[str] = None,
+        run_id: Optional[str] = None,
+    ) -> None:
         """Thread-safe reset of progress state to initiate a new run."""
-        self._progress_tracker.reset_progress(initial_step=initial_step, log=log)
+        self._progress_tracker.reset_progress(initial_step=initial_step, log=log, run_id=run_id)
 
-    def set_error(self, error_msg: str, log: Optional[str] = None) -> None:
+    def set_error(self, error_msg: str, log: Optional[str] = None, run_id: Optional[str] = None) -> None:
         """Thread-safe recording of an execution error."""
-        self._progress_tracker.set_error(error_msg=error_msg, log=log)
+        self._progress_tracker.set_error(error_msg=error_msg, log=log, run_id=run_id)
 
     def set_completed(
         self,
@@ -110,6 +117,8 @@ class BaseSessionState:
         confidence: float,
         violations_count: int,
         log: Optional[str] = None,
+        run_id: Optional[str] = None,
+        result: Optional[Dict[str, Any]] = None,
     ) -> None:
         """Thread-safe recording of a successful pipeline run completion."""
         self._progress_tracker.set_completed(
@@ -117,4 +126,6 @@ class BaseSessionState:
             confidence=confidence,
             violations_count=violations_count,
             log=log,
+            run_id=run_id,
+            result=result,
         )

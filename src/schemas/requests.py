@@ -9,6 +9,8 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+DEFAULT_TARGET_CONFIDENCE_THRESHOLD = 0.82
+
 
 def _coerce_optional_str_list(raw: Any) -> Optional[List[str]]:
     """Coerces list/tuple sequences into a list of stripped non-empty strings, or None."""
@@ -60,7 +62,7 @@ class VerifyLayersRequest(BaseModel):
     output_dir: str = ""
     verification_layers: Optional[List[str]] = None
     language: str = ""
-    target_threshold: float = 0.82
+    target_threshold: float = DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 
     @model_validator(mode="before")
     @classmethod
@@ -70,7 +72,7 @@ class VerifyLayersRequest(BaseModel):
         norm["language"] = str(norm.get("language") or "")
         norm["verification_layers"] = _coerce_optional_str_list(norm.get("verification_layers"))
         if norm.get("target_threshold") is None:
-            norm["target_threshold"] = 0.82
+            norm["target_threshold"] = DEFAULT_TARGET_CONFIDENCE_THRESHOLD
         return norm
 
 
@@ -81,7 +83,7 @@ class RunPipelineRequest(BaseModel):
 
     pdf_path: str = ""
     language: str = ""
-    target_threshold: float = 0.85
+    target_threshold: float = DEFAULT_TARGET_CONFIDENCE_THRESHOLD
     preset: Optional[str] = None
     align_skew: bool = True
     visualize: bool = True
@@ -99,7 +101,7 @@ class RunPipelineRequest(BaseModel):
         raw_preset = norm.get("preset")
         norm["preset"] = str(raw_preset).strip() if raw_preset else None
         if norm.get("target_threshold") is None:
-            norm["target_threshold"] = 0.85
+            norm["target_threshold"] = DEFAULT_TARGET_CONFIDENCE_THRESHOLD
         if norm.get("align_skew") is None:
             norm["align_skew"] = True
         if norm.get("visualize") is None:

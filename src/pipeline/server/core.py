@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from typing import TYPE_CHECKING, Any, Optional, Tuple, Type
 
+from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 from src.pipeline.planner.models import DocumentPlan
 from src.pipeline.server.session import ServerSessionContext
 
@@ -30,7 +31,7 @@ class PipelineViewerServer(ThreadingHTTPServer):
     html_content: str = ""
     default_doc: Optional[str] = None
     default_lang: Optional[str] = None
-    default_threshold: float = 0.85
+    default_threshold: float = DEFAULT_TARGET_CONFIDENCE_THRESHOLD
     output_dir: str = "output"
     custom_presets_path: Optional[str] = None
     planner: Optional[PresetPlanner] = None

@@ -9,6 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Dict, List, Optional
+import uuid
 from pydantic import ValidationError
 
 from src.dom import DocumentDOM
@@ -118,6 +119,8 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         language: str,
         default_preset: str,
         label: str,
+        run_id: Optional[str] = None,
+        include_plan: bool = False,
     ) -> PipelineExecutionResult:
         """Updates session state, persists run mapping, and marks progress complete."""
         from src.pipeline.server.run_mappings import record_run_mapping
@@ -148,11 +151,24 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             timestamp=t_end,
             repo_root=session.repo_root,
         )
+        result_snapshot: Dict[str, Any] = {
+            "success": True,
+            "preset": chosen_preset,
+            "language": language,
+            "output_dir": out_dir,
+            "dom": res["dom"],
+            "violations": res["violations"],
+            "decision": res["decision"],
+        }
+        if include_plan:
+            result_snapshot["plan"] = res.get("plan")
         session.set_completed(
             status=status,
             confidence=score,
             violations_count=viols_count,
             log=f"[{t_end}] [SUCCESS] {label} complete: Status '{status}', Confidence: {score:.4f}, Violations: {viols_count}.",
+            run_id=run_id,
+            result=result_snapshot,
         )
         return res
 
@@ -301,14 +317,20 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         ):
             return
 
+        run_id = uuid.uuid4().hex[:12]
+        out_dir = document_run_dir(pdf_path)
         self.session.reset_progress(
             initial_step="Step 1: Document Validation & Subdivision",
             log=f"[{timestamp}] [START] Ingestion initiated for '{pdf_path}' (Preset: {preset}, Lang: {language}).",
+            run_id=run_id,
         )
-        self.session.add_log(f"[{timestamp}] [STEP 1] Validating document structure and parameters...")
+        self.session.add_log(
+            f"[{timestamp}] [STEP 1] Validating document structure and parameters...",
+            run_id=run_id,
+        )
 
         session = self.session
-        on_progress = session.make_progress_callback()
+        on_progress = session.make_progress_callback(run_id=run_id)
         resolved_run_layers = req.verification_layers
 
         def _lookup_cached_dom(target_preset: str) -> Optional[DocumentDOM]:
@@ -325,36 +347,57 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
             t_cache = datetime.now().strftime("%H:%M:%S")
             session.add_log(
                 f"[{t_cache}] [CACHE] Reusing deterministic DOM for preset '{target_preset}' "
-                f"to evaluate against threshold {threshold:.2f}."
+                f"to evaluate against threshold {threshold:.2f}.",
+                run_id=run_id,
             )
             return dom_obj
 
-        def _execute_run() -> PipelineExecutionResult:
-            extra_opts: Dict[str, Any] = {}
-            if not force:
-                extra_opts["cached_dom_lookup"] = _lookup_cached_dom
-            res = run_pipeline(
-                pdf_path=pdf_path,
-                target_threshold=threshold,
-                language=language,
-                preset=preset,
-                align_skew=align_skew,
-                visualize=visualize,
-                output_dir=document_run_dir(pdf_path),
-                plan=plan_obj,
-                verification_layers=resolved_run_layers,
-                progress_callback=on_progress,
-                **extra_opts,
-            )
-            return self._finalize_pipeline_run(res, pdf_path, language, preset, "Run")
+        def _execute_run() -> None:
+            try:
+                extra_opts: Dict[str, Any] = {}
+                if not force:
+                    extra_opts["cached_dom_lookup"] = _lookup_cached_dom
+                res = run_pipeline(
+                    pdf_path=pdf_path,
+                    target_threshold=threshold,
+                    language=language,
+                    preset=preset,
+                    align_skew=align_skew,
+                    visualize=visualize,
+                    output_dir=out_dir,
+                    plan=plan_obj,
+                    verification_layers=resolved_run_layers,
+                    progress_callback=on_progress,
+                    **extra_opts,
+                )
+                self._finalize_pipeline_run(
+                    res,
+                    pdf_path,
+                    language,
+                    preset,
+                    "Run",
+                    run_id=run_id,
+                    include_plan=True,
+                )
+            except Exception as e:
+                logger.exception("Pipeline run '%s' failed for preset '%s'", run_id, preset)
+                t_err = datetime.now().strftime("%H:%M:%S")
+                session.set_error(
+                    str(e),
+                    log=f"[{t_err}] [ERROR] Pipeline failure: {e}",
+                    run_id=run_id,
+                )
 
-        self._submit_and_send_run_result(
-            task_fn=_execute_run,
-            preset=preset,
-            language=language,
-            include_plan=True,
-            record_session_error=True,
-        )
+        self.executor.submit(_execute_run)
+        self.send_json(202, {
+            "success": True,
+            "run_id": run_id,
+            "status": "running",
+            "pdf_path": pdf_path,
+            "output_dir": out_dir,
+            "preset": preset,
+            "language": language,
+        })
 
     def _handle_post_rerun(self, payload: Dict[str, Any]) -> None:
         """

@@ -136,3 +136,38 @@ class TestPipelineViewerServerConcurrency(EphemeralServerTestCase):
         self.assertEqual(final_data.get("status"), "completed")
         self.assertEqual(final_data.get("progress"), 100)
         self.assertTrue(len(polled_percentages) > 0)
+
+    def test_run_scoped_progress_and_unknown_run_id_404(self) -> None:
+        session = self.server.session_context
+        session.reset_progress(initial_step="Run A", log="[A] start", run_id="run-a")
+        session.reset_progress(initial_step="Run B", log="[B] start", run_id="run-b")
+        session.update_progress(progress=40, step_index=2, current_step="A2", log="[A] mid", run_id="run-a")
+        session.update_progress(progress=80, step_index=4, current_step="B4", log="[B] late", run_id="run-b")
+
+        data_a = self._get_json("/api/progress?run_id=run-a")
+        data_b = self._get_json("/api/progress?run_id=run-b")
+        self.assertEqual(data_a.get("progress"), 40)
+        self.assertEqual(data_b.get("progress"), 80)
+        self.assertEqual(data_a.get("run_id"), "run-a")
+        self.assertEqual(data_b.get("run_id"), "run-b")
+
+        status_missing, body_missing, _ = http_get(f"{self.base_url}/api/progress?run_id=does-not-exist")
+        self.assertEqual(status_missing, 404)
+        parsed_missing = json.loads(body_missing)
+        self.assertEqual(parsed_missing.get("status"), "unknown")
+
+    def test_get_results_with_output_dir_does_not_mutate_session(self) -> None:
+        session = self.server.session_context
+        original_out = session.output_dir
+        status, _, _ = http_get(f"{self.base_url}/api/results?output_dir=nonexistent_other_dir")
+        self.assertEqual(status, 200)
+        self.assertEqual(session.output_dir, original_out)
+
+    def test_default_threshold_aligned_to_decision_tree(self) -> None:
+        from src.pipeline.decision_tree import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
+        from src.pipeline.server.core import PipelineViewerServer
+        from src.schemas.requests import RunPipelineRequest, VerifyLayersRequest
+
+        self.assertEqual(PipelineViewerServer.default_threshold, DEFAULT_TARGET_CONFIDENCE_THRESHOLD)
+        self.assertEqual(RunPipelineRequest().target_threshold, DEFAULT_TARGET_CONFIDENCE_THRESHOLD)
+        self.assertEqual(VerifyLayersRequest().target_threshold, DEFAULT_TARGET_CONFIDENCE_THRESHOLD)

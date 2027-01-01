@@ -6,6 +6,8 @@ Integration tests for threshold-aware cache reuse, replanning, and UI submit but
 
 from __future__ import annotations
 
+import json
+import time
 from typing import Any, Dict
 from unittest.mock import patch
 
@@ -81,13 +83,24 @@ class TestThresholdCacheReplan(EphemeralServerTestCase):
                 "language": "pl",
                 "target_threshold": 0.90,
             })
+            self.assertEqual(status_new, 202)
+            run_id = resp_new["run_id"]
+            prog: Dict[str, Any] = {}
+            for _ in range(100):
+                st, body, _ = self._get(f"/api/progress?run_id={run_id}")
+                self.assertEqual(st, 200)
+                prog = json.loads(body)
+                if prog.get("status") in ("completed", "error"):
+                    break
+                time.sleep(0.02)
 
-        self.assertEqual(status_new, 200)
-        self.assertFalse(resp_new.get("cached", False))
+        self.assertEqual(prog.get("status"), "completed")
+        final_result = prog.get("result", {})
+        self.assertFalse(final_result.get("cached", False))
         self.assertIsNotNone(captured.get("cached_dom_lookup"))
         self.assertIsInstance(captured.get("looked_up_dom"), DocumentDOM)
         self.assertEqual(captured["looked_up_dom"].document_id, "doc_deep_cached")
-        self.assertEqual(resp_new["decision"]["chosen_preset"], "docling_fast")
+        self.assertEqual(final_result["decision"]["chosen_preset"], "docling_fast")
 
     def test_frontend_scripts_include_submit_button_reset_and_threshold_check(self) -> None:
         s1, ds_js, _ = self._get("/data_shape_config.js")

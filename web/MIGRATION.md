@@ -78,11 +78,10 @@ Hide or disable them in the UI until then.
 
 ## Backend behavior to know about
 
-- The server has one shared session. Opening a run in one frontend changes the active run in the other,
-  so always send `pdf_path` or `output_dir`.
-- `POST /api/run` answers only when the run is finished.
-- `GET /api/progress` covers the whole server, so start one run at a time.
-- `POST /api/run` uses a 0.85 threshold when none is sent. The UI default is 0.82.
+- Opening a run with `output_dir` no longer mutates shared server session state.
+- `POST /api/run` returns `202 Accepted` immediately with a `run_id` and executes in the background thread pool.
+- `GET /api/progress?run_id=...` reports run-scoped progress (omitting `run_id` still returns the latest run for the old frontend).
+- `GET /api/config` exposes `default_threshold`, aligned with `DEFAULT_TARGET_CONFIDENCE_THRESHOLD` (`0.82`) across `RunPipelineRequest`, `VerifyLayersRequest`, and `PipelineViewerServer`.
 
 ## A step is done when
 

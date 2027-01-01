@@ -166,7 +166,7 @@ class TestPipelineServer(EphemeralServerTestCase):
 
     def test_api_viewer_data_hydration(self) -> None:
         status, content, headers = self._get("/api/viewer_data")
-        self.assertEqual(status, 200)
+        self.assertEqual(status, 200, content)
         self.assertIn("application/json", headers.get("Content-Type", ""))
         data = json.loads(content)
 

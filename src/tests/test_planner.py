@@ -331,7 +331,7 @@ class TestPlanner(unittest.TestCase):
 
     def test_server_run_with_explicit_preset_overrides_session_submitted_plan(self):
         from src.pipeline.server.preset_cache import PresetCache
-        from src.tests.conftest import http_post_json, running_test_server
+        from src.tests.conftest import http_get, http_post_json, running_test_server
 
         # Verify PresetCache document isolation and dict decision handling
         cache = PresetCache()
@@ -373,11 +373,24 @@ class TestPlanner(unittest.TestCase):
                         "force_rerun": True,
                     },
                 )
-                self.assertEqual(status, 200)
+                self.assertEqual(status, 202)
                 self.assertTrue(data.get("success"))
-                self.assertEqual(data.get("preset"), "docling_deep")
-                self.assertEqual(data["decision"]["chosen_preset"], "docling_deep")
-                logs_joined = "\n".join(srv.session_context.get_progress()["logs"])
+                run_id = data["run_id"]
+                import json as _json
+                import time as _time
+                prog = {}
+                for _ in range(100):
+                    st_p, body_p, _ = http_get(f"{base_url}/api/progress?run_id={run_id}")
+                    self.assertEqual(st_p, 200)
+                    prog = _json.loads(body_p)
+                    if prog.get("status") in ("completed", "error"):
+                        break
+                    _time.sleep(0.02)
+                self.assertEqual(prog.get("status"), "completed")
+                final_res = prog.get("result", {})
+                self.assertEqual(final_res.get("preset"), "docling_deep")
+                self.assertEqual(final_res["decision"]["chosen_preset"], "docling_deep")
+                logs_joined = "\n".join(prog["logs"])
                 self.assertIn("Preset: docling_deep", logs_joined)
                 self.assertNotIn("Preset: docling_fast", logs_joined)
 
