@@ -118,6 +118,7 @@ async function triggerRunPipeline(withPlan = false) {
         }
 
         const result = await resp.json();
+        if (resp.status === 202 && result && result.run_id) { startProgressPolling(result.run_id); return; }
         onPipelineCompleted(result);
     } catch (e) {
         appendLog(`[ERROR] Network or server communication error: ${e.message}`);
@@ -140,31 +141,26 @@ function resetProgressUI() {
     const stepText = document.getElementById('progressCurrentStepText');
     if (stepText) stepText.textContent = 'Starting ingestion...';
     const statusBadge = document.getElementById('progressStatusBadge');
-    if (statusBadge) {
-        statusBadge.textContent = 'PARSING';
-        statusBadge.className = 'badge badge-running';
-    }
+    if (statusBadge) { statusBadge.textContent = 'PARSING'; statusBadge.className = 'badge badge-running'; }
     const navBadge = document.getElementById('navBadgeProgress');
     if (navBadge) navBadge.textContent = 'Running';
     const banner = document.getElementById('progressCompletionBanner');
     if (banner) banner.style.display = 'none';
-
     for (let i = 1; i <= 5; i++) {
         const card = document.getElementById('stepCard' + i);
-        if (card) {
-            card.className = 'step-card' + (i === 1 ? ' active' : '');
-        }
+        if (card) card.className = 'step-card' + (i === 1 ? ' active' : '');
     }
 }
 
 /**
  * Starts periodic background polling of /api/progress endpoint.
  */
-function startProgressPolling() {
+function startProgressPolling(runId = null) {
     stopProgressPolling();
+    const progressUrl = runId ? `/api/progress?run_id=${encodeURIComponent(runId)}` : '/api/progress';
     progressInterval = setInterval(async () => {
         try {
-            const resp = await fetch('/api/progress');
+            const resp = await fetch(progressUrl);
             if (resp.ok) {
                 const data = await resp.json();
                 if (data) {
@@ -215,6 +211,15 @@ function startProgressPolling() {
                         if (typeof updateExplorerProgressUI === 'function') {
                             updateExplorerProgressUI();
                         }
+                    }
+
+                    if (runId && data.status === 'completed' && data.result) { onPipelineCompleted(data.result); return; }
+                    if (runId && data.status === 'error') {
+                        appendLog(`[ERROR] Pipeline run failed: ${data.error || data.current_step}`);
+                        updateProgressStatus('ERROR', data.error || 'Pipeline execution error.');
+                        stopProgressPolling();
+                        if (typeof resetSubmitPlanButton === 'function') resetSubmitPlanButton();
+                        return;
                     }
                 }
             }
@@ -480,9 +485,7 @@ async function triggerForceRerunPreset(presetName, docName = null) {
         const result = await resp.json();
         appendLog(`[SUCCESS] Force rerun completed for preset '${presetName}'.`);
         onPipelineCompleted(result);
-        if (typeof loadRunsGrid === 'function') {
-            loadRunsGrid(pdfPath);
-        }
+        if (typeof loadRunsGrid === 'function') loadRunsGrid(pdfPath);
     } catch (e) {
         appendLog(`[ERROR] Network error during force rerun: ${e.message}`);
         updateProgressStatus('ERROR', e.message);

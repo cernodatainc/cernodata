@@ -8,8 +8,8 @@ from typing import Dict, Any, Optional, Sequence
 from src.dom import DocumentDOM
 from src.dom.enums import PresetKind, PipelineAction
 from src.quality import evaluate_document_confidence
+from src.schemas.requests import DEFAULT_TARGET_CONFIDENCE_THRESHOLD
 
-DEFAULT_TARGET_CONFIDENCE_THRESHOLD = 0.82
 DEFAULT_CURRENT_PRESET_SCORE = 0.90
 DEFAULT_NEXT_PRESET_SCORE = 0.72
 DEFAULT_WIGGLE_DELTA_THRESHOLD = 0.20

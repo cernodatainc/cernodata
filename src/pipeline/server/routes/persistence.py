@@ -67,41 +67,43 @@ class PersistenceRoutesMixin(BaseApiRoutesMixin):
             if item is not None:
                 save_json(os.path.join(output_dir, filename), item)
 
-        with self.session._lock:
-            self.session.viewer_data = None
-            if self.session.current_result:
-                self.session.current_result["dom"] = dom_data
-                if req.raw_dom is not None:
-                    self.session.current_result["raw_dom"] = req.raw_dom
-                if diff_data is not None:
-                    self.session.current_result["diff"] = diff_data
-                if violations_data is not None:
-                    self.session.current_result["violations"] = violations_data
-                if decision_data:
-                    self.session.current_result["decision"] = decision_data
-            if decision_data is not None and "attempts" in decision_data:
-                self.session.preset_attempts = list(decision_data["attempts"])
+        session_out_dir = self.session.output_dir or "output"
+        if not req.output_dir or output_dir == session_out_dir:
+            with self.session._lock:
+                self.session.viewer_data = None
+                if self.session.current_result:
+                    self.session.current_result["dom"] = dom_data
+                    if req.raw_dom is not None:
+                        self.session.current_result["raw_dom"] = req.raw_dom
+                    if diff_data is not None:
+                        self.session.current_result["diff"] = diff_data
+                    if violations_data is not None:
+                        self.session.current_result["violations"] = violations_data
+                    if decision_data:
+                        self.session.current_result["decision"] = decision_data
+                if decision_data is not None and "attempts" in decision_data:
+                    self.session.preset_attempts = list(decision_data["attempts"])
 
-            # Keep server-side preset cache synchronized with saved DOM
-            if self.session.current_result:
-                # Key by the saved DOM's own document so a stale viewer cannot overwrite another document's cache
-                pdf_path = str(dom_data.get("source_filename") or self.session.pdf_path or "")
-                curr_dec = self.session.current_result.get("decision")
-                chosen_preset = str(
-                    ((decision_data.get("chosen_preset") or decision_data.get("preset_id") or "") if decision_data else "")
-                    or (
-                        (curr_dec.get("chosen_preset") or curr_dec.get("preset_id") or "")
-                        if isinstance(curr_dec, dict)
-                        else ""
+                # Keep server-side preset cache synchronized with saved DOM
+                if self.session.current_result:
+                    # Key by the saved DOM's own document so a stale viewer cannot overwrite another document's cache
+                    pdf_path = str(dom_data.get("source_filename") or self.session.pdf_path or "")
+                    curr_dec = self.session.current_result.get("decision")
+                    chosen_preset = str(
+                        ((decision_data.get("chosen_preset") or decision_data.get("preset_id") or "") if decision_data else "")
+                        or (
+                            (curr_dec.get("chosen_preset") or curr_dec.get("preset_id") or "")
+                            if isinstance(curr_dec, dict)
+                            else ""
+                        )
                     )
-                )
-                if chosen_preset:
-                    self.session._preset_cache.put(
-                        pdf_path=pdf_path,
-                        preset=chosen_preset,
-                        result=self.session.current_result,
-                        language=self.session.language,
-                    )
+                    if chosen_preset:
+                        self.session._preset_cache.put(
+                            pdf_path=pdf_path,
+                            preset=chosen_preset,
+                            result=self.session.current_result,
+                            language=self.session.language,
+                        )
 
         # Update interactive_viewer.html on disk if it exists in the output directory
         html_candidates = [os.path.join(output_dir, "interactive_viewer.html")]
