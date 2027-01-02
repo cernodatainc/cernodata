@@ -8,13 +8,37 @@ import { createJSONStorage, persist } from "zustand/middleware";
 import { forgetFile, readPageCount, registerFile } from "./files";
 import {
   addDocuments,
+  calculateScores,
   forgetDocument,
   getConfig,
   getFileRunMappings,
   getPresets,
+  getProgress,
+  getRunsGrid,
+  getViewerData,
+  loadRun,
+  parseSectionOcr,
+  runTestSuiteCheck,
+  saveDom,
+  savePreset,
+  startPipelineRun,
+  testPreset,
   unforgetDocument,
+  verifyLayers,
+  type ApiRunsGrid,
+  type ApiTestPresetResponse,
 } from "@/api/client";
 import { normalizeDocPath, toCatalog, toDocs } from "@/api/map";
+import {
+  applyProgressToDoc,
+  applyViewerDataToDoc,
+  resolveSectionOcrEngine,
+  toBackendDom,
+  toCustomPresetPayload,
+  toPlannerCriteria,
+  toRunPayload,
+  toTestSuiteCheckPayload,
+} from "@/api/pipelineMap";
 import { setBackendCatalog, setCustomPresets, USE_CASES } from "./catalog";
 import { fixOverlaps } from "./elements";
 import { createDoc, generateElements, hashString, newId, planFromProfile } from "./mock";
@@ -59,6 +83,16 @@ interface Actions {
   loadCatalog: () => Promise<void>;
   /** Loads documents and run summaries from the backend; keeps mock docs when it is not reachable. */
   loadDocuments: () => Promise<void>;
+  /** Loads full DOM, violations, and page dimensions from GET /api/viewer_data. */
+  loadViewerData: (id: string, outputDir?: string) => Promise<void>;
+  /** Loads historical runs comparison grid from GET /api/runs_grid. */
+  loadRunsGrid: (id: string) => Promise<ApiRunsGrid | null>;
+  /** Re-runs verification layers on the backend via POST /api/verify_layers. */
+  verifyDocument: (id: string) => Promise<void>;
+  /** Tests a custom preset draft via POST /api/presets/test. */
+  testCustomPreset: (preset: Preset) => Promise<ApiTestPresetResponse>;
+  /** Evaluates document expectations via POST /api/test_suite_check. */
+  checkExpectations: (id: string) => Promise<void>;
   addUpload: (file: File, folderId?: string | null) => string;
   addPath: (path: string, folderId?: string | null) => string | null;
   addCustomPreset: (preset: Preset) => void;
@@ -108,18 +142,42 @@ interface Actions {
 export type Store = State & Actions;
 
 const timers = new Map<string, ReturnType<typeof setInterval>>();
+const pollTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const jobTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const ocrControllers = new Map<string, AbortController>();
+const runTokens = new Map<string, number>();
+const profileTokens = new Map<string, number>();
+
+function nextToken(map: Map<string, number>, id: string): number {
+  const token = (map.get(id) ?? 0) + 1;
+  map.set(id, token);
+  return token;
+}
 
 function stopTicking(id: string): void {
   const t = timers.get(id);
-  if (t) clearInterval(t);
+  if (t) {
+    clearInterval(t);
+  }
   timers.delete(id);
+  const p = pollTimers.get(id);
+  if (p) {
+    clearTimeout(p);
+  }
+  pollTimers.delete(id);
 }
 
 function stopJob(id: string): void {
   const t = jobTimers.get(id);
-  if (t) clearTimeout(t);
+  if (t) {
+    clearTimeout(t);
+  }
   jobTimers.delete(id);
+  const ctrl = ocrControllers.get(id);
+  if (ctrl) {
+    ctrl.abort();
+  }
+  ocrControllers.delete(id);
 }
 
 /** Fallback for environments without localStorage (tests). */
@@ -214,6 +272,111 @@ export const useStore = create<Store>()(
           }
         },
 
+        loadViewerData: async (id, outputDir) => {
+          const doc = get().docs[id];
+          const targetDir = outputDir ?? doc?.outputDir ?? doc?.run?.id;
+          if (!doc || !targetDir) {
+            return;
+          }
+          try {
+            const data = await getViewerData(targetDir);
+            const resolvedDir = data.outputDir ?? data.output_dir ?? targetDir;
+            update(id, (d) =>
+              applyViewerDataToDoc(d, { ...data, outputDir: resolvedDir, output_dir: resolvedDir }, Date.now()),
+            );
+          } catch (e) {
+            console.error("[ERROR] Failed to load viewer data for", targetDir, e);
+          }
+        },
+
+        loadRunsGrid: async (id) => {
+          const doc = get().docs[id];
+          if (!doc) {
+            return null;
+          }
+          try {
+            return await getRunsGrid(doc.name);
+          } catch (e) {
+            console.error("[ERROR] Failed to load runs grid for", doc.name, e);
+            return null;
+          }
+        },
+
+        verifyDocument: async (id) => {
+          const doc = get().docs[id];
+          if (!doc || !doc.outputDir) {
+            return;
+          }
+          const layers: string[] = [];
+          for (const check of doc.plan.checks) {
+            if (check.enabled) {
+              layers.push(check.id);
+            }
+          }
+          try {
+            const res = await verifyLayers({
+              output_dir: doc.outputDir,
+              verification_layers: layers,
+              language: doc.plan.profile.language,
+              target_threshold: doc.plan.targetConfidence,
+            });
+            const verified = res.result;
+            const violations = verified?.violations ?? res.violations;
+            const outDir = verified?.output_dir ?? res.output_dir;
+            update(id, (d) => {
+              const fallbackPreset = d.run?.attempts[0]?.presetId ?? d.plan.presetOrder[0];
+              const decision =
+                res.decision ??
+                (verified
+                  ? {
+                      chosen_preset: fallbackPreset,
+                      overall_confidence: verified.overall_confidence,
+                      per_page_confidence: verified.per_page_confidence,
+                      selected_layers: verified.selected_layers,
+                      layer_scores: verified.layer_scores,
+                      status: verified.status,
+                      is_accepted: verified.is_accepted,
+                    }
+                  : undefined);
+              return applyViewerDataToDoc(
+                d,
+                {
+                  dom: d.backendDom ?? undefined,
+                  violations,
+                  decision,
+                  output_dir: outDir ?? d.outputDir,
+                },
+                Date.now(),
+              );
+            });
+          } catch (e) {
+            console.error("[ERROR] Failed to verify layers for", doc.outputDir, e);
+          }
+        },
+
+        testCustomPreset: (preset) => testPreset(toCustomPresetPayload(preset)),
+
+        checkExpectations: async (id) => {
+          const doc = get().docs[id];
+          if (!doc || !doc.run) {
+            return;
+          }
+          try {
+            if (doc.outputDir) {
+              await loadRun(doc.outputDir);
+            }
+            const res = await runTestSuiteCheck(toTestSuiteCheckPayload(doc.plan.expectations));
+            const mapped = res.results.map((r, i) => ({
+              expectationId: String(r.id ?? doc.plan.expectations[i]?.id ?? `exp_${i}`),
+              passed: Boolean(r.passed),
+              detail: String(r.detail ?? r.message ?? ""),
+            }));
+            update(id, (d) => (d.run ? { ...d, run: { ...d.run, expectations: mapped } } : d));
+          } catch (e) {
+            console.error("[ERROR] Failed to run test suite check for", doc.name, e);
+          }
+        },
+
         addUpload: (file, folderId = null) => {
           const folder = folderId && get().folders[folderId] ? folderId : null;
           const doc = createDoc({ name: file.name, sizeBytes: file.size, pageCount: null, source: "upload", folderId: folder, now: Date.now() });
@@ -268,6 +431,11 @@ export const useStore = create<Store>()(
           const list = [...get().customPresets.filter((p) => p.id !== preset.id), preset];
           setCustomPresets(list);
           set({ customPresets: list });
+          if (get().docsSource === "backend" && preset.custom) {
+            void savePreset(toCustomPresetPayload(preset)).catch((e) => {
+              console.error("[ERROR] Failed to save custom preset on backend:", preset.id, e);
+            });
+          }
         },
 
         removeCustomPreset: (presetId) => {
@@ -350,7 +518,27 @@ export const useStore = create<Store>()(
           }));
         },
 
-        saveAnnotations: (id) => update(id, (d) => ({ ...d, dirty: false })),
+        saveAnnotations: (id) => {
+          const d = get().docs[id];
+          if (!d) {
+            return;
+          }
+          const isBackendSave = get().docsSource === "backend" && Boolean(d.outputDir);
+          if (!isBackendSave) {
+            update(id, (doc) => ({ ...doc, dirty: false }));
+            return;
+          }
+          const savedDom = toBackendDom(d);
+          const targetOutDir = d.outputDir!;
+          update(id, (doc) => ({ ...doc, dirty: false, backendDom: savedDom }));
+          void saveDom({
+            output_dir: targetOutDir,
+            dom: savedDom,
+          }).catch((e) => {
+            console.error("[ERROR] Failed to save DOM on backend:", targetOutDir, e);
+            update(id, (doc) => ({ ...doc, dirty: true }));
+          });
+        },
 
         revertToRaw: (id) => {
           const d = get().docs[id];
@@ -361,14 +549,76 @@ export const useStore = create<Store>()(
         ocrSection: (id, elementId, presetId, straighten) => {
           const d = get().docs[id];
           const el = d?.elements.find((e) => e.id === elementId);
-          if (!d || !el || d.pageJob || jobTimers.has(id)) return;
-          update(id, (doc) => ({ ...doc, pageJob: { page: el.page, presetId, startedAt: Date.now(), elementId } }));
+          if (!d || !el || d.pageJob || jobTimers.has(id) || ocrControllers.has(id)) {
+            return;
+          }
+          const startedAt = Date.now();
+          update(id, (doc) => ({ ...doc, pageJob: { page: el.page, presetId, startedAt, elementId } }));
+          if (get().docsSource === "backend" && d.path) {
+            const pageDim = d.pageDimensions?.[el.page] ?? [595.28, 841.89];
+            const [pageW, pageH] = pageDim;
+            const bbox = {
+              x0: el.bbox[0] * pageW,
+              y0: el.bbox[1] * pageH,
+              x1: (el.bbox[0] + el.bbox[2]) * pageW,
+              y1: (el.bbox[1] + el.bbox[3]) * pageH,
+            };
+            const controller = new AbortController();
+            ocrControllers.set(id, controller);
+            const engine = resolveSectionOcrEngine(presetId, get().customPresets);
+            // TODO(section_ocr): forward `straighten` once /api/parse_section_ocr supports crop deskewing.
+            void parseSectionOcr(
+              {
+                pdf_path: d.path,
+                page: el.page,
+                bbox,
+                node_id: elementId,
+                language: d.plan.profile.language,
+                engine,
+              },
+              controller.signal,
+            )
+              .then((res) => {
+                if (ocrControllers.get(id) === controller) {
+                  ocrControllers.delete(id);
+                }
+                const before = get().docs[id];
+                const isStillActive = !controller.signal.aborted && before?.pageJob?.startedAt === startedAt;
+                if (!before || !isStillActive) {
+                  return;
+                }
+                const text = String(res.best_result?.text ?? res.text ?? "");
+                const h = get().undo[id] ?? { past: [], future: [] };
+                update(id, (doc) => ({
+                  ...doc,
+                  pageJob: null,
+                  dirty: true,
+                  elements: doc.elements.map((item) =>
+                    item.id === elementId ? { ...item, text: text || item.text, edited: true } : item,
+                  ),
+                }));
+                set((s) => ({ undo: { ...s.undo, [id]: { past: [...h.past, before.elements].slice(-MAX_UNDO), future: [] } } }));
+              })
+              .catch((e) => {
+                if (ocrControllers.get(id) === controller) {
+                  ocrControllers.delete(id);
+                }
+                if (controller.signal.aborted) {
+                  return;
+                }
+                console.error("[ERROR] Section OCR failed for", elementId, e);
+                update(id, (doc) => (doc.pageJob?.startedAt === startedAt ? { ...doc, pageJob: null } : doc));
+              });
+            return;
+          }
           jobTimers.set(
             id,
             setTimeout(() => {
               jobTimers.delete(id);
               const before = get().docs[id];
-              if (!before) return;
+              if (!before) {
+                return;
+              }
               const h = get().undo[id] ?? { past: [], future: [] };
               update(id, (doc) => finishSectionJob(doc, Date.now(), straighten));
               set((s) => ({ undo: { ...s.undo, [id]: { past: [...h.past, before.elements].slice(-MAX_UNDO), future: [] } } }));
@@ -424,7 +674,11 @@ export const useStore = create<Store>()(
 
         removeDoc: (id) => {
           const d = get().docs[id];
-          if (!d) return null;
+          if (!d) {
+            return null;
+          }
+          nextToken(runTokens, id);
+          nextToken(profileTokens, id);
           stopTicking(id);
           stopJob(id);
           forgetFile(id);
@@ -451,15 +705,58 @@ export const useStore = create<Store>()(
           }
         },
 
-        updateProfile: (id, patch) =>
+        updateProfile: (id, patch) => {
           editPlan(id, (p) => {
             const profile = { ...p.profile, ...patch };
             const fresh = planFromProfile(profile, p);
-            if (!p.customOrder) return fresh;
+            if (!p.customOrder) {
+              return fresh;
+            }
             const allowed = new Set(fresh.presetOrder);
             const kept = p.presetOrder.filter((x) => allowed.has(x));
             return { ...fresh, presetOrder: kept.length ? kept : fresh.presetOrder, customOrder: kept.length > 0 };
-          }),
+          });
+          if (get().docsSource === "backend") {
+            const doc = get().docs[id];
+            if (doc && !doc.plan.customOrder) {
+              const token = nextToken(profileTokens, id);
+              void calculateScores(toPlannerCriteria(doc.plan.profile))
+                .then((res) => {
+                  if (profileTokens.get(id) !== token) {
+                    return;
+                  }
+                  const suggested = res.suggested_order;
+                  if (!Array.isArray(suggested) || suggested.length === 0) {
+                    return;
+                  }
+                  const nextWhy: Record<string, string> = {};
+                  for (const presetId of suggested) {
+                    const score = res.scores?.[presetId];
+                    if (typeof score === "number") {
+                      nextWhy[presetId] = `Backend score ${Math.round(score * 100)}%`;
+                    }
+                  }
+                  update(id, (d) =>
+                    d.plan.customOrder
+                      ? d
+                      : {
+                          ...d,
+                          plan: {
+                            ...d.plan,
+                            presetOrder: suggested,
+                            presetWhy: { ...d.plan.presetWhy, ...nextWhy },
+                          },
+                        },
+                  );
+                })
+                .catch((e) => {
+                  if (profileTokens.get(id) === token) {
+                    console.error("[ERROR] Failed to calculate scores on backend:", e);
+                  }
+                });
+            }
+          }
+        },
 
         movePreset: (id, presetId, delta) =>
           editPlan(id, (p) => {
@@ -505,15 +802,96 @@ export const useStore = create<Store>()(
 
         start: (id) => {
           const d = get().docs[id];
-          if (!d || !d.pageCount || d.run?.status === "running") return;
+          if (!d || !d.pageCount || d.run?.status === "running") {
+            return;
+          }
           stopJob(id);
+          if (get().docsSource === "backend" && d.path) {
+            stopTicking(id);
+            const token = nextToken(runTokens, id);
+            const now = Date.now();
+            const runningDoc = startRun(d, now);
+            const runningAttempt = runningDoc.run?.attempts[0];
+            update(id, () => ({
+              ...runningDoc,
+              run: runningDoc.run
+                ? {
+                    ...runningDoc.run,
+                    status: "running",
+                    attempts: runningAttempt ? [{ ...runningAttempt, cursor: 0, reason: "Starting backend run..." }] : [],
+                    log: [{ t: now, level: "info", text: `[START] Submitting '${d.path}' to backend pipeline...` }],
+                  }
+                : null,
+            }));
+            const schedulePoll = (runId: string, outDir: string | undefined): void => {
+              const timer = setTimeout(() => {
+                pollTimers.delete(id);
+                if (runTokens.get(id) !== token || !get().docs[id]) {
+                  return;
+                }
+                void getProgress(runId)
+                  .then((progress) => {
+                    if (runTokens.get(id) !== token || !get().docs[id]) {
+                      return;
+                    }
+                    update(id, (doc) => applyProgressToDoc(doc, progress, Date.now()));
+                    const isCompleted = progress.completed || progress.status === "completed";
+                    const isErrored = progress.status === "error";
+                    if (isCompleted) {
+                      stopTicking(id);
+                      void get().loadViewerData(id, outDir);
+                    } else if (isErrored) {
+                      stopTicking(id);
+                    } else {
+                      schedulePoll(runId, outDir);
+                    }
+                  })
+                  .catch((e) => {
+                    if (runTokens.get(id) !== token) {
+                      return;
+                    }
+                    console.error("[ERROR] Progress poll failed for run", runId, e);
+                    stopTicking(id);
+                    update(id, (doc) => stopRun(doc, Date.now(), `Progress polling failed: ${String(e)}`));
+                  });
+              }, TICK_MS);
+              pollTimers.set(id, timer);
+            };
+            void startPipelineRun(toRunPayload(d, !d.plan.reuseResults))
+              .then((res) => {
+                if (runTokens.get(id) !== token || !get().docs[id]) {
+                  return;
+                }
+                if (res.cached && res.dom && res.decision) {
+                  update(id, (doc) => applyViewerDataToDoc(doc, res, Date.now()));
+                  return;
+                }
+                const runId = res.run_id;
+                const outDir = res.output_dir;
+                if (!runId) {
+                  update(id, (doc) => stopRun(doc, Date.now(), "Backend did not return a run_id"));
+                  return;
+                }
+                update(id, (doc) => ({ ...doc, activeRunId: runId, outputDir: outDir ?? doc.outputDir }));
+                schedulePoll(runId, outDir);
+              })
+              .catch((e) => {
+                if (runTokens.get(id) !== token) {
+                  return;
+                }
+                console.error("[ERROR] Backend /api/run failed for", d.path, e);
+                update(id, (doc) => stopRun(doc, Date.now(), `Backend run failed: ${String(e)}`));
+              });
+            return;
+          }
           update(id, (doc) => startRun(doc, Date.now()));
           ensureTicking(id);
         },
 
         stop: (id) => {
+          nextToken(runTokens, id);
           stopTicking(id);
-          update(id, (d) => stopRun(d, Date.now()));
+          update(id, (d) => ({ ...stopRun(d, Date.now()), activeRunId: null }));
         },
 
         resume: (id) => {
@@ -556,6 +934,8 @@ export const useStore = create<Store>()(
 
         resetDemo: () => {
           for (const id of Object.keys(get().docs)) {
+            nextToken(runTokens, id);
+            nextToken(profileTokens, id);
             stopTicking(id);
             stopJob(id);
             forgetFile(id);

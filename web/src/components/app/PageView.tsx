@@ -43,11 +43,13 @@ export function PageView({
     // Width is bucketed inside renderPage; re-render only on large changes.
   }, [doc.id, page, real, quality, width > 700, width > 200]);
 
+  const dims = doc.pageDimensions?.[page];
+  const ratio = dims && dims[0] > 0 && dims[1] > 0 ? dims[1] / dims[0] : PAGE_RATIO;
   const scanned = isScannedPage(doc, page);
   return (
     <div
       className={cn("relative overflow-hidden bg-white [container-type:inline-size]", className)}
-      style={{ width, height: Math.round(width * PAGE_RATIO) }}
+      style={{ width, height: Math.round(width * ratio) }}
     >
       {real ? (
         src ? (

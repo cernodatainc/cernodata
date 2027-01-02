@@ -240,6 +240,16 @@ export interface Doc {
   dirty: boolean;
   /** A single-page re-run started from Results. */
   pageJob: PageJob | null;
+  /** Backend run directory (e.g. "output/report"). */
+  outputDir?: string;
+  /** Active async backend run_id returned by POST /api/run. */
+  activeRunId?: string | null;
+  /** Per-page [width, height] in PDF points from backend viewer_data. */
+  pageDimensions?: Record<number, [number, number]>;
+  /** Original backend DOM payload, kept for lossless POST /api/save_dom updates. */
+  backendDom?: Record<string, unknown> | null;
+  /** Output directory that `backendDom` was loaded from, so ResultsPage reloads when `outputDir` changes. */
+  backendDomOutputDir?: string;
 }
 
 export interface Folder {

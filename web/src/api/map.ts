@@ -139,6 +139,7 @@ export function toDocs(
       path: key,
       source: "path",
       pageCount,
+      outputDir: latestRecord?.output_dir || base.outputDir,
       run: latestRun,
       pastRuns: pastRuns.length > 0 ? pastRuns : base.pastRuns,
       issues,

@@ -77,6 +77,15 @@ export function ResultsPage({ doc, initialPage }: { doc: Doc; initialPage?: numb
     }
   }, [doc.elements, sel.elementId, sel.secondId]);
 
+  const docsSource = useStore((s) => s.docsSource);
+  React.useEffect(() => {
+    const needsViewerLoad =
+      docsSource === "backend" && Boolean(doc.outputDir) && doc.backendDomOutputDir !== doc.outputDir;
+    if (needsViewerLoad && doc.outputDir) {
+      void useStore.getState().loadViewerData(doc.id, doc.outputDir);
+    }
+  }, [docsSource, doc.id, doc.outputDir, doc.backendDomOutputDir]);
+
   const goPage = React.useCallback(
     (page: number) => setSel({ page: Math.max(1, Math.min(pageCount, page)), elementId: null, issueId: null, secondId: null }),
     [pageCount],

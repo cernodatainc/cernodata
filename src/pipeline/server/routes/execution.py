@@ -104,6 +104,7 @@ class ExecutionRoutesMixin(BaseApiRoutesMixin):
         self.send_ok({
             "preset": preset,
             "language": language,
+            "output_dir": self.session.output_dir,
             "dom": cached["dom"],
             "violations": cached["violations"],
             "decision": cached["decision"],
