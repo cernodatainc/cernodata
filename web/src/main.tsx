@@ -5,6 +5,7 @@ import { App } from "./App";
 import { useStore } from "./core/store";
 
 void useStore.getState().loadCatalog();
+void useStore.getState().loadDocuments();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

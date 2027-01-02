@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { allPresets, defaultChecks, rankPresets, recipes, setBackendCatalog } from "@/core/catalog";
 import { useStore } from "@/core/store";
-import type { ApiConfig, ApiCustomPreset, ApiPresets } from "./client";
-import { toCatalog } from "./map";
+import type { ApiConfig, ApiCustomPreset, ApiFileRunMappings, ApiPresets } from "./client";
+import { normalizeDocPath, toCatalog, toDocs } from "./map";
 
 const config: ApiConfig = {
   preset_weights: {
@@ -49,12 +49,12 @@ const presets: ApiPresets = {
 
 const profile = { docType: "general_text" as const, language: "en", priority: "balanced" as const, offlineOnly: true };
 
-const stubBackend = (respond: (path: string) => Response) =>
-  vi.stubGlobal("fetch", vi.fn((path: string) => Promise.resolve(respond(path))));
+const stubBackend = (respond: (path: string, init?: RequestInit) => Response) =>
+  vi.stubGlobal("fetch", vi.fn((path: string, init?: RequestInit) => Promise.resolve(respond(path, init))));
 
 beforeEach(() => {
   setBackendCatalog(null);
-  useStore.setState({ catalogSource: "built-in" });
+  useStore.setState({ catalogSource: "built-in", docsSource: "mock" });
 });
 
 afterEach(() => {
@@ -103,5 +103,124 @@ describe("loadCatalog", () => {
     expect(useStore.getState().catalogSource).toBe("built-in");
     expect(rankPresets(profile)).toEqual(before);
     expect(defaultChecks()).toHaveLength(5);
+  });
+});
+
+const sampleMappings: ApiFileRunMappings = {
+  file_sets: [],
+  all_mappings: [
+    {
+      file_path: "data\\reports\\Q1.pdf",
+      file_name: "Q1.pdf",
+      file_set: "reports",
+      runs: [
+        {
+          run_id: "run_q1_new",
+          output_dir: "output/Q1",
+          preset: "docling_fast",
+          status: "completed",
+          overall_confidence: 0.91,
+          violations_count: 1,
+          total_pages: 2,
+          per_page_confidence: { "1": 0.95, "2": 0.87 },
+          per_page_violations: { "2": 1 },
+          timestamp: "2027-01-01T12:00:00Z",
+        },
+      ],
+      runs_count: 1,
+      latest_run: {
+        run_id: "run_q1_new",
+        output_dir: "output/Q1",
+        preset: "docling_fast",
+        status: "completed",
+        overall_confidence: 0.91,
+        violations_count: 1,
+        total_pages: 2,
+        per_page_confidence: { "1": 0.95, "2": 0.87 },
+        per_page_violations: { "2": 1 },
+        timestamp: "2027-01-01T12:00:00Z",
+      },
+    },
+    {
+      file_path: "./data/draft.pdf",
+      file_name: "draft.pdf",
+      file_set: "data",
+      runs: [],
+      runs_count: 0,
+      latest_run: null,
+    },
+  ],
+  total_documents: 2,
+  total_runs: 1,
+  active_file: "data/reports/Q1.pdf",
+  active_run: "output/Q1",
+  forgotten_count: 0,
+};
+
+describe("toDocs", () => {
+  test("keys documents by normalized path and maps run summaries", () => {
+    expect(normalizeDocPath("./data\\\\reports\\Q1.pdf")).toBe("data/reports/Q1.pdf");
+    const result = toDocs(sampleMappings, {}, 1000);
+    expect(result.order).toEqual(["data/reports/Q1.pdf", "data/draft.pdf"]);
+    const q1 = result.docs["data/reports/Q1.pdf"];
+    expect(q1.id).toBe("data/reports/Q1.pdf");
+    expect(q1.path).toBe("data/reports/Q1.pdf");
+    expect(q1.pageCount).toBe(2);
+    expect(q1.run?.id).toBe("output/Q1");
+    expect(q1.run?.pages.map((p) => [p.page, p.score])).toEqual([
+      [1, 0.95],
+      [2, 0.87],
+    ]);
+    expect(q1.issues).toHaveLength(1);
+    const draft = result.docs["data/draft.pdf"];
+    expect(draft.run).toBeNull();
+    expect(draft.pageCount).toBe(1);
+  });
+});
+
+describe("loadDocuments", () => {
+  test("loads documents from /api/file_run_mappings and syncs add/forget/unforget", async () => {
+    const calls: { path: string; method: string; body?: string }[] = [];
+    stubBackend((path, init) => {
+      calls.push({ path, method: init?.method ?? "GET", body: init?.body as string | undefined });
+      if (path === "/api/file_run_mappings") {
+        return Response.json(sampleMappings);
+      }
+      return Response.json({
+        active_file: "data/reports/Q1.pdf",
+        documents: ["data/reports/Q1.pdf", "data/draft.pdf"],
+        file_run_mappings: sampleMappings,
+      });
+    });
+
+    await useStore.getState().loadDocuments();
+    expect(useStore.getState().docsSource).toBe("backend");
+    expect(useStore.getState().order).toEqual(["data/reports/Q1.pdf", "data/draft.pdf"]);
+
+    const addedId = useStore.getState().addPath("C:\\new\\scan.pdf")!;
+    expect(addedId).toBe("C:/new/scan.pdf");
+    await vi.waitFor(() => expect(calls.some((c) => c.path === "/api/documents" && c.method === "POST")).toBe(true));
+
+    const removed = useStore.getState().removeDoc("data/draft.pdf")!;
+    await vi.waitFor(() => expect(calls.some((c) => c.path === "/api/forget_file" && c.method === "POST")).toBe(true));
+
+    useStore.getState().restoreDoc(removed);
+    await vi.waitFor(() => expect(calls.some((c) => c.path === "/api/unforget_file" && c.method === "POST")).toBe(true));
+  });
+
+  test("keeps mock documents when backend is unreachable", async () => {
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+    const before = useStore.getState().order;
+    stubBackend(() => Response.json({ error: "down" }, { status: 500 }));
+    await useStore.getState().loadDocuments();
+    expect(useStore.getState().docsSource).toBe("mock");
+    expect(useStore.getState().order).toEqual(before);
+  });
+
+  test("does not persist documents in store partialize", () => {
+    const partial = useStore.persist.getOptions().partialize!(useStore.getState()) as Record<string, unknown>;
+    expect(partial.docs).toBeUndefined();
+    expect(partial.order).toBeUndefined();
+    expect(partial.folders).toBeDefined();
   });
 });

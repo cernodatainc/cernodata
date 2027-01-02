@@ -6,8 +6,15 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 import { forgetFile, readPageCount, registerFile } from "./files";
-import { getConfig, getPresets } from "@/api/client";
-import { toCatalog } from "@/api/map";
+import {
+  addDocuments,
+  forgetDocument,
+  getConfig,
+  getFileRunMappings,
+  getPresets,
+  unforgetDocument,
+} from "@/api/client";
+import { normalizeDocPath, toCatalog, toDocs } from "@/api/map";
 import { setBackendCatalog, setCustomPresets, USE_CASES } from "./catalog";
 import { fixOverlaps } from "./elements";
 import { createDoc, generateElements, hashString, newId, planFromProfile } from "./mock";
@@ -39,6 +46,8 @@ interface State {
   customPresets: Preset[];
   /** Where presets, weights and checks come from. Not persisted. */
   catalogSource: "built-in" | "backend";
+  /** Where documents come from. Not persisted. */
+  docsSource: "mock" | "backend";
   hintsOff: boolean;
   dismissedHints: string[];
   /** Element snapshots for undo and redo, per document. Not persisted. */
@@ -48,6 +57,8 @@ interface State {
 interface Actions {
   /** Loads the catalog from the backend; keeps the built-in one when it is not reachable. */
   loadCatalog: () => Promise<void>;
+  /** Loads documents and run summaries from the backend; keeps mock docs when it is not reachable. */
+  loadDocuments: () => Promise<void>;
   addUpload: (file: File, folderId?: string | null) => string;
   addPath: (path: string, folderId?: string | null) => string | null;
   addCustomPreset: (preset: Preset) => void;
@@ -126,7 +137,7 @@ function memoryStorage(): Storage {
   };
 }
 
-function initialState(): Omit<State, "catalogSource"> {
+function initialState(): Omit<State, "catalogSource" | "docsSource"> {
   const samples = buildSamples(Date.now());
   return {
     docs: Object.fromEntries(samples.map((d) => [d.id, d])),
@@ -178,6 +189,7 @@ export const useStore = create<Store>()(
       return {
         ...initialState(),
         catalogSource: "built-in",
+        docsSource: "mock",
 
         loadCatalog: async () => {
           try {
@@ -186,6 +198,19 @@ export const useStore = create<Store>()(
             set({ catalogSource: "backend" });
           } catch (e) {
             console.info("[INFO] Backend catalog not reachable, using built-in values:", e);
+          }
+        },
+
+        loadDocuments: async () => {
+          try {
+            const mappings = await getFileRunMappings();
+            if (!Array.isArray(mappings?.all_mappings)) {
+              throw new Error("Unexpected /api/file_run_mappings response shape");
+            }
+            const next = toDocs(mappings, get().docsSource === "backend" ? get().docs : {}, Date.now());
+            set({ docs: next.docs, order: next.order, docsSource: "backend" });
+          } catch (e) {
+            console.info("[INFO] Backend documents not reachable, using mock documents:", e);
           }
         },
 
@@ -208,15 +233,35 @@ export const useStore = create<Store>()(
         },
 
         addPath: (path, folderId = null) => {
-          const clean = path.trim().replace(/\\/g, "/");
-          if (!clean.toLowerCase().endsWith(".pdf")) return null;
+          const clean = normalizeDocPath(path);
+          if (!clean.toLowerCase().endsWith(".pdf")) {
+            return null;
+          }
           const name = clean.split("/").pop() || clean;
           const seed = hashString(clean);
           const pages = 2 + (seed % 9);
           const folder = folderId && get().folders[folderId] ? folderId : null;
-          const doc = createDoc({ name, sizeBytes: pages * 170_000, pageCount: pages, source: "path", path: clean, folderId: folder, now: Date.now(), seed });
-          set((s) => ({ docs: { ...s.docs, [doc.id]: doc }, order: [doc.id, ...s.order] }));
-          return doc.id;
+          const doc: Doc = {
+            ...createDoc({ name, sizeBytes: pages * 170_000, pageCount: pages, source: "path", path: clean, folderId: folder, now: Date.now(), seed }),
+            id: clean,
+          };
+          set((s) => ({
+            docs: { ...s.docs, [clean]: doc },
+            order: [clean, ...s.order.filter((x) => x !== clean)],
+          }));
+          if (get().docsSource === "backend") {
+            void addDocuments([clean])
+              .then((res) => {
+                if (Array.isArray(res?.file_run_mappings?.all_mappings)) {
+                  const next = toDocs(res.file_run_mappings, get().docs, Date.now());
+                  set({ docs: next.docs, order: next.order });
+                }
+              })
+              .catch((e) => {
+                console.error("[ERROR] Failed to register document path on backend:", clean, e);
+              });
+          }
+          return clean;
         },
 
         addCustomPreset: (preset) => {
@@ -389,10 +434,22 @@ export const useStore = create<Store>()(
             return { docs, order: s.order.filter((x) => x !== id) };
           });
           const running = d.run?.status === "running";
+          if (get().docsSource === "backend" && d.path) {
+            void forgetDocument(d.path).catch((e) => {
+              console.error("[ERROR] Failed to forget document on backend:", d.path, e);
+            });
+          }
           return running ? stopRun(d, Date.now(), "Stopped because the document was removed") : d;
         },
 
-        restoreDoc: (doc) => set((s) => ({ docs: { ...s.docs, [doc.id]: { ...doc, pageJob: null } }, order: [doc.id, ...s.order.filter((x) => x !== doc.id)] })),
+        restoreDoc: (doc) => {
+          set((s) => ({ docs: { ...s.docs, [doc.id]: { ...doc, pageJob: null } }, order: [doc.id, ...s.order.filter((x) => x !== doc.id)] }));
+          if (get().docsSource === "backend" && doc.path) {
+            void unforgetDocument(doc.path).catch((e) => {
+              console.error("[ERROR] Failed to unforget document on backend:", doc.path, e);
+            });
+          }
+        },
 
         updateProfile: (id, patch) =>
           editPlan(id, (p) => {
@@ -504,19 +561,18 @@ export const useStore = create<Store>()(
             forgetFile(id);
           }
           setCustomPresets([]);
-          set(initialState());
+          set({ ...initialState(), docsSource: "mock" });
         },
       };
     },
     {
       name: "cernodata-ui-v2",
       // Bumped when the stored shape changes; older data is discarded.
-      version: 3,
+      version: 4,
       migrate: () => ({}) as Partial<State>,
       storage: createJSONStorage(() => (typeof localStorage !== "undefined" ? localStorage : memoryStorage())),
+      // Documents come from the backend; persist only folders and UI settings.
       partialize: (s) => ({
-        docs: s.docs,
-        order: s.order,
         folders: s.folders,
         folderOrder: s.folderOrder,
         customPresets: s.customPresets,
@@ -525,28 +581,15 @@ export const useStore = create<Store>()(
       }),
       merge: (persisted, current) => {
         const saved = persisted as Partial<State> | undefined;
-        if (!saved?.docs || !saved.order) return current;
-        // Timers do not survive a reload: pause runs instead of pretending they continue.
-        const now = Date.now();
-        const docs: Record<string, Doc> = {};
-        for (const [id, d] of Object.entries(saved.docs)) {
-          let doc: Doc = { ...d, pageJob: null, folderId: d.folderId ?? null };
-          if (doc.run?.status === "running") doc = stopRun(doc, now, "Paused because the page was reloaded");
-          if (doc.pageCount === null) {
-            const n = 1 + (doc.seed % 8);
-            doc = { ...doc, pageCount: n, elements: generateElements(doc.seed, n, doc.plan.profile.docType) };
-          }
-          docs[id] = doc;
+        if (!saved) {
+          return current;
         }
-        const order = saved.order.filter((id) => id in docs);
         const folders = saved.folders ?? {};
         const folderOrder = (saved.folderOrder ?? []).filter((id) => id in folders);
         const customPresets = saved.customPresets ?? [];
         setCustomPresets(customPresets);
         return {
           ...current,
-          docs,
-          order,
           folders,
           folderOrder,
           customPresets,
